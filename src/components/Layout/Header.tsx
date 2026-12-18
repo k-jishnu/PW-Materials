@@ -123,20 +123,18 @@ export const Header: React.FC<HeaderProps> = ({
           className="header-brand-pill"
           aria-label="PW Materials Home"
         >
-          <svg
-            width="15"
-            height="15"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="#1E293B"
-            strokeWidth="2.4"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            style={{ flexShrink: 0 }}
-          >
-            <path d="M16.5 9.4 7.55 4.24a1.78 1.78 0 0 0-2.5 1.55v12.42a1.78 1.78 0 0 0 2.5 1.55L16.5 14.6a1.78 1.78 0 0 0 0-3.2z" />
-            <path d="M21 7v10" />
-          </svg>
+          <img
+            src="/assets/aistudio/pwelc_logo_d0991148.png"
+            alt="PW Logo"
+            style={{
+              width: '22px',
+              height: '22px',
+              borderRadius: '2px',
+              objectFit: 'contain',
+              flexShrink: 0,
+              display: 'block',
+            }}
+          />
           <span
             className="header-brand-text font-display"
             style={{

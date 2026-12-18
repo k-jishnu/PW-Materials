@@ -115,6 +115,58 @@ BEGIN
     'email'
   );
 
+  -- Automatic Root Admin assignment for whitelisted application owner
+  IF LOWER(NEW.email) IN ('jithendra.jishnu2005@gmail.com', 'prabha.gnana.k@gmail.com') THEN
+    INSERT INTO public.profiles (
+      id,
+      full_name,
+      email,
+      mobile_number,
+      role,
+      approval_status,
+      auth_provider,
+      registration_method,
+      created_at,
+      updated_at,
+      approved_at
+    )
+    VALUES (
+      NEW.id,
+      v_full_name,
+      NEW.email,
+      v_mobile,
+      'ROOT_ADMIN',
+      'APPROVED',
+      v_provider,
+      v_provider,
+      timezone('utc'::text, now()),
+      timezone('utc'::text, now()),
+      timezone('utc'::text, now())
+    )
+    ON CONFLICT (id) DO UPDATE SET
+      role = 'ROOT_ADMIN',
+      approval_status = 'APPROVED',
+      approved_at = timezone('utc'::text, now());
+
+    INSERT INTO public.audit_logs (
+      actor_id,
+      actor_email,
+      action,
+      target_id,
+      target_type,
+      details
+    ) VALUES (
+      NEW.id,
+      NEW.email,
+      'ROOT_ADMIN_REGISTERED',
+      NEW.id::text,
+      'user',
+      jsonb_build_object('email', NEW.email, 'role', 'ROOT_ADMIN', 'status', 'APPROVED')
+    );
+
+    RETURN NEW;
+  END IF;
+
   INSERT INTO public.profiles (
     id,
     full_name,
@@ -380,6 +432,13 @@ DROP POLICY IF EXISTS "Admins can update profiles" ON public.profiles;
 CREATE POLICY "Admins can update profiles" ON public.profiles
 FOR UPDATE USING (
   public.is_admin()
+);
+
+-- 4. Users can insert their own initial profile (client upsert fallback if DB trigger did not execute)
+DROP POLICY IF EXISTS "Users can insert own profile" ON public.profiles;
+CREATE POLICY "Users can insert own profile" ON public.profiles
+FOR INSERT WITH CHECK (
+  auth.uid() = id
 );
 
 -- AUDIT LOGS RLS:

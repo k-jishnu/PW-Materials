@@ -104,7 +104,13 @@ export const SignupPage: React.FC<SignupPageProps> = ({ onNavigate, onSuccess })
     } catch (err: any) {
       console.error('Google Sign-in failed:', err);
       const msg = err.message || '';
-      if (msg.includes('Unsupported provider') || msg.includes('provider is not enabled')) {
+      if (
+        msg.includes('403') ||
+        msg.includes('access_denied') ||
+        msg.toLowerCase().includes('denied')
+      ) {
+        setErrorMessage('Google sign-in was cancelled or access was denied (403). Please try again.');
+      } else if (msg.includes('Unsupported provider') || msg.includes('provider is not enabled')) {
         setErrorMessage(
           'Google authentication is currently disabled in the Supabase project. An administrator must enable Google Provider in the Supabase Dashboard.'
         );
@@ -155,19 +161,21 @@ export const SignupPage: React.FC<SignupPageProps> = ({ onNavigate, onSuccess })
               width: '48px',
               height: '48px',
               borderRadius: '2px',
-              backgroundColor: 'var(--accent-lime)',
+              backgroundColor: '#0F172A',
               border: '2px solid var(--color-border)',
               boxShadow: 'var(--shadow-hard-xs)',
               display: 'inline-flex',
               alignItems: 'center',
               justifyContent: 'center',
               marginBottom: '12px',
+              overflow: 'hidden',
             }}
           >
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#1E293B" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M16.5 9.4 7.55 4.24a1.78 1.78 0 0 0-2.5 1.55v12.42a1.78 1.78 0 0 0 2.5 1.55L16.5 14.6a1.78 1.78 0 0 0 0-3.2z" />
-              <path d="M21 7v10" />
-            </svg>
+            <img
+              src="/assets/aistudio/pwelc_logo_d0991148.png"
+              alt="PW Materials Logo"
+              style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+            />
           </div>
           <h1 style={{ fontSize: '22px', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
             Create an Account

@@ -1,6 +1,6 @@
 // src/components/AINameLogo/NameBadge.tsx
 import React, { useState } from 'react';
-import { Sparkles, Edit2, Check, CheckCircle2 } from 'lucide-react';
+import { Cpu, Edit2, Check, CheckCircle2 } from 'lucide-react';
 
 interface NameBadgeProps {
   companyName: string;
@@ -53,7 +53,7 @@ export const NameBadge: React.FC<NameBadgeProps> = ({
           alignItems: 'center',
           justifyContent: 'center',
         }}>
-          <Sparkles size={16} color="#4A148C" />
+          <Cpu size={16} color="#4A148C" />
         </div>
         <div style={{ flex: 1 }}>
           <div style={{ fontSize: '11px', fontWeight: 600, opacity: 0.85, textTransform: 'uppercase', letterSpacing: '0.04em' }}>

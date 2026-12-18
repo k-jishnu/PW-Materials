@@ -24,6 +24,66 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate, onSuccess }) =
   const [googleAuthUrl, setGoogleAuthUrl] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  // Parse callback errors (e.g. 403 access_denied, OAuth errors) from URL query or hash params
+  React.useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const parseAndSetError = () => {
+      const searchParams = new URLSearchParams(window.location.search);
+      const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+      const rawError = searchParams.get('error') || hashParams.get('error');
+      const rawDesc = searchParams.get('error_description') || hashParams.get('error_description');
+      const rawCode = searchParams.get('error_code') || hashParams.get('error_code');
+
+      if (rawError || rawDesc || rawCode) {
+        let msg = rawDesc || rawError || 'Google authentication failed.';
+        try {
+          msg = decodeURIComponent(msg.replace(/\+/g, ' '));
+        } catch {
+          // Keep as is
+        }
+
+        if (
+          rawError === 'access_denied' ||
+          msg.includes('access_denied') ||
+          msg.includes('403') ||
+          rawCode === '403'
+        ) {
+          msg = 'Google sign-in was cancelled or access was denied (403). Please try again or verify permissions.';
+        } else if (msg.includes('Unsupported provider') || msg.includes('provider is not enabled')) {
+          msg = 'Google provider is not enabled in your Supabase project. Please enable Google in Supabase Dashboard > Authentication > Providers.';
+        }
+
+        setErrorMessage(msg);
+
+        // Clean up the URL so the error isn't retained on page reload
+        try {
+          const cleanUrl = window.location.pathname;
+          window.history.replaceState({}, document.title, cleanUrl);
+        } catch {
+          // Ignore
+        }
+      }
+    };
+
+    parseAndSetError();
+
+    // Listen for popup auth failure messages from the OAuth popup
+    const handlePopupError = (event: MessageEvent) => {
+      if (
+        typeof window !== 'undefined' &&
+        event.origin === window.location.origin &&
+        event.data?.type === 'SUPABASE_AUTH_ERROR'
+      ) {
+        setErrorMessage(event.data.error || 'Google sign-in was interrupted or failed.');
+        setIsGoogleLoading(false);
+      }
+    };
+
+    window.addEventListener('message', handlePopupError);
+    return () => window.removeEventListener('message', handlePopupError);
+  }, []);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
@@ -71,7 +131,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate, onSuccess }) =
     } catch (err: any) {
       console.error('Google Sign-in failed:', err);
       const msg = err.message || '';
-      if (msg.includes('Unsupported provider') || msg.includes('provider is not enabled')) {
+      if (
+        msg.includes('403') ||
+        msg.includes('access_denied') ||
+        msg.toLowerCase().includes('denied')
+      ) {
+        setErrorMessage('Google sign-in was cancelled or access was denied (403). Please try again.');
+      } else if (msg.includes('Unsupported provider') || msg.includes('provider is not enabled')) {
         setErrorMessage(
           'Google authentication is currently disabled in the Supabase project. An administrator must enable Google Provider in the Supabase Dashboard.'
         );
@@ -122,19 +188,21 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate, onSuccess }) =
               width: '48px',
               height: '48px',
               borderRadius: '2px',
-              backgroundColor: 'var(--accent-lime)',
+              backgroundColor: '#0F172A',
               border: '2px solid var(--color-border)',
               boxShadow: 'var(--shadow-hard-xs)',
               display: 'inline-flex',
               alignItems: 'center',
               justifyContent: 'center',
               marginBottom: '12px',
+              overflow: 'hidden',
             }}
           >
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#1E293B" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M16.5 9.4 7.55 4.24a1.78 1.78 0 0 0-2.5 1.55v12.42a1.78 1.78 0 0 0 2.5 1.55L16.5 14.6a1.78 1.78 0 0 0 0-3.2z" />
-              <path d="M21 7v10" />
-            </svg>
+            <img
+              src="/assets/aistudio/pwelc_logo_d0991148.png"
+              alt="PW Materials Logo"
+              style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+            />
           </div>
           <h1 style={{ fontSize: '22px', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
             Sign In to PW Materials

@@ -22,20 +22,53 @@ export const AuthCallbackPage: React.FC<AuthCallbackPageProps> = ({ onNavigate }
     let unsubscribe: (() => void) | null = null;
     let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
 
-    async function completeAuth() {
+    async function completeAuth(authenticatedUser?: any) {
       if (!active) return;
-      await refreshProfile();
-      if (!active) return;
-      if (typeof window !== 'undefined' && window.opener && window.opener !== window) {
-        try {
-          window.opener.postMessage({ type: 'SUPABASE_AUTH_SUCCESS' }, window.location.origin);
-        } catch {
-          // Ignore cross-origin messaging errors
+      try {
+        const currentUser = authenticatedUser || (await authService.getCurrentUser());
+        let profile = null;
+        if (currentUser) {
+          profile = await authService.ensureProfile(currentUser);
         }
-        window.close();
-        return;
+        await refreshProfile();
+        if (!active) return;
+
+        const isApproved = profile?.approval_status === 'APPROVED';
+        const isPending = profile?.approval_status === 'PENDING';
+        const isRejected = profile?.approval_status === 'REJECTED' || profile?.approval_status === 'SUSPENDED';
+
+        if (typeof window !== 'undefined' && window.opener && window.opener !== window) {
+          try {
+            window.opener.postMessage(
+              {
+                type: 'SUPABASE_AUTH_SUCCESS',
+                approvalStatus: profile?.approval_status || 'PENDING',
+                role: profile?.role || 'VIEWER',
+              },
+              window.location.origin
+            );
+          } catch {
+            // Ignore cross-origin messaging errors
+          }
+          window.close();
+          return;
+        }
+
+        if (isApproved) {
+          onNavigate('/capture');
+        } else if (isPending) {
+          onNavigate('/pending-approval');
+        } else if (isRejected) {
+          onNavigate('/access-denied');
+        } else {
+          onNavigate('/pending-approval');
+        }
+      } catch (err: any) {
+        console.error('Error during profile completion in callback:', err);
+        if (active) {
+          onNavigate('/pending-approval');
+        }
       }
-      onNavigate('/capture');
     }
 
     async function handleCallback() {
@@ -57,7 +90,10 @@ export const AuthCallbackPage: React.FC<AuthCallbackPageProps> = ({ onNavigate }
           // auth payload back to the opener so PKCE exchange runs in the same storage partition.
           if (isPopup) {
             if (urlError) {
-              const decodedError = decodeURIComponent(urlError.replace(/\+/g, ' '));
+              let decodedError = decodeURIComponent(urlError.replace(/\+/g, ' '));
+              if (decodedError.includes('access_denied') || decodedError.includes('403')) {
+                decodedError = 'Google sign-in was cancelled or permission was denied (403). Please try again.';
+              }
               window.opener.postMessage(
                 { type: 'SUPABASE_AUTH_ERROR', error: decodedError },
                 window.location.origin
@@ -88,7 +124,12 @@ export const AuthCallbackPage: React.FC<AuthCallbackPageProps> = ({ onNavigate }
           }
 
           if (urlError) {
-            setErrorMsg(decodeURIComponent(urlError.replace(/\+/g, ' ')));
+            let decodedError = decodeURIComponent(urlError.replace(/\+/g, ' '));
+            if (decodedError.includes('access_denied') || decodedError.includes('403')) {
+              decodedError = 'Google sign-in was cancelled or permission was denied (403). Please try again.';
+            }
+            setErrorMsg(decodedError);
+            onNavigate(`/login?error=${encodeURIComponent(decodedError)}`);
             return;
           }
 
@@ -96,7 +137,7 @@ export const AuthCallbackPage: React.FC<AuthCallbackPageProps> = ({ onNavigate }
           const { session: initialSession, error: initialError } = await authService.getSession();
           if (initialError) throw initialError;
           if (initialSession?.user) {
-            await completeAuth();
+            await completeAuth(initialSession.user);
             return;
           }
 
@@ -108,13 +149,13 @@ export const AuthCallbackPage: React.FC<AuthCallbackPageProps> = ({ onNavigate }
               // Supabase detectSessionInUrl may have raced and already consumed the code; re-check session
               const { session: retrySession } = await authService.getSession();
               if (retrySession?.user) {
-                await completeAuth();
+                await completeAuth(retrySession.user);
                 return;
               }
               throw exchangeError;
             }
             if (exchangedSession?.user) {
-              await completeAuth();
+              await completeAuth(exchangedSession.user);
               return;
             }
           }
@@ -123,7 +164,7 @@ export const AuthCallbackPage: React.FC<AuthCallbackPageProps> = ({ onNavigate }
         // Wait briefly for Supabase's internal URL/hash listener to finish processing
         const { data } = authService.onAuthStateChange(async (_event, session) => {
           if (session?.user && active) {
-            await completeAuth();
+            await completeAuth(session.user);
           }
         });
         unsubscribe = () => data.subscription.unsubscribe();
@@ -132,15 +173,29 @@ export const AuthCallbackPage: React.FC<AuthCallbackPageProps> = ({ onNavigate }
           if (!active) return;
           const { session } = await authService.getSession();
           if (session?.user) {
-            await completeAuth();
+            await completeAuth(session.user);
           } else if (active) {
             onNavigate('/login');
           }
         }, 2500);
       } catch (err: any) {
         console.error('OAuth callback error:', err);
+        const msg = err.message || 'Authentication callback failed.';
+        if (typeof window !== 'undefined' && window.opener && window.opener !== window) {
+          try {
+            window.opener.postMessage(
+              { type: 'SUPABASE_AUTH_ERROR', error: msg },
+              window.location.origin
+            );
+          } catch {
+            // Ignore
+          }
+          window.close();
+          return;
+        }
         if (active) {
-          setErrorMsg(err.message || 'Authentication callback failed.');
+          setErrorMsg(msg);
+          onNavigate(`/login?error=${encodeURIComponent(msg)}`);
         }
       }
     }

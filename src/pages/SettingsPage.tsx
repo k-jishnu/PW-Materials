@@ -16,7 +16,7 @@ import {
   User,
   Sliders,
   Database,
-  Sparkles,
+  Cpu,
   Camera,
   Info,
   CheckCircle2,
@@ -445,7 +445,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             className={`settings-nav-item ${activeSubTab === 'ai' ? 'active' : ''}`}
           >
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px' }}>
-              <Sparkles size={17} strokeWidth={2.2} />
+              <Cpu size={17} strokeWidth={2.2} />
               <span>AI Recognition Settings</span>
             </span>
             <ChevronRight size={16} className="settings-nav-chevron" />
@@ -1157,21 +1157,24 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                 <div
                   style={{
-                    width: '40px',
-                    height: '40px',
+                    width: '44px',
+                    height: '44px',
                     borderRadius: '2px',
-                    backgroundColor: 'var(--accent-lime)',
+                    backgroundColor: '#0F172A',
                     border: '2px solid var(--color-border)',
                     boxShadow: 'var(--shadow-hard-xs)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
+                    overflow: 'hidden',
+                    flexShrink: 0,
                   }}
                 >
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1E293B" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M16.5 9.4 7.55 4.24a1.78 1.78 0 0 0-2.5 1.55v12.42a1.78 1.78 0 0 0 2.5 1.55L16.5 14.6a1.78 1.78 0 0 0 0-3.2z" />
-                    <path d="M21 7v10" />
-                  </svg>
+                  <img
+                    src="/assets/aistudio/pwelc_logo_d0991148.png"
+                    alt="PW Materials Logo"
+                    style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                  />
                 </div>
                 <div>
                   <h3 style={{ fontSize: '18px', fontWeight: 700, margin: 0 }}>

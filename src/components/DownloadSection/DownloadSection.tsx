@@ -14,6 +14,7 @@ import {
 import { useDownload, PresetRange, ExportFormat, GSTFilterType } from '@/hooks/useDownload';
 import { PurchaseRecord } from '@/types';
 import { useToast } from '@/components/Toast/ToastContext';
+import { BentoSelect } from '@/components/UI/BentoSelect';
 
 interface DownloadSectionProps {
   purchases: PurchaseRecord[];
@@ -263,20 +264,15 @@ export const DownloadSection: React.FC<DownloadSectionProps> = ({ purchases }) =
                 >
                   Vendor
                 </label>
-                <select
+                <BentoSelect
                   id="export-vendor-filter"
                   value={vendorFilter}
-                  onChange={(e) => setVendorFilter(e.target.value)}
-                  className="input-base"
-                  style={{ height: '40px', fontSize: '12px', padding: '0 8px' }}
-                >
-                  <option value="all">All Vendors</option>
-                  {availableVendors.map((v) => (
-                    <option key={v} value={v}>
-                      {v}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setVendorFilter}
+                  options={[
+                    { value: 'all', label: 'All Vendors' },
+                    ...availableVendors.map((v) => ({ value: v, label: v })),
+                  ]}
+                />
               </div>
 
               <div>
@@ -293,21 +289,16 @@ export const DownloadSection: React.FC<DownloadSectionProps> = ({ purchases }) =
                 >
                   Project / Site
                 </label>
-                <select
+                <BentoSelect
                   id="export-project-filter"
                   value={projectFilter}
-                  onChange={(e) => setProjectFilter(e.target.value)}
-                  className="input-base"
-                  style={{ height: '40px', fontSize: '12px', padding: '0 8px' }}
-                >
-                  <option value="all">All Projects</option>
-                  <option value="__unassigned__">Unassigned Only</option>
-                  {availableProjects.map((proj) => (
-                    <option key={proj} value={proj}>
-                      {proj}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setProjectFilter}
+                  options={[
+                    { value: 'all', label: 'All Projects' },
+                    { value: '__unassigned__', label: 'Unassigned Only' },
+                    ...availableProjects.map((proj) => ({ value: proj, label: proj })),
+                  ]}
+                />
               </div>
             </div>
 

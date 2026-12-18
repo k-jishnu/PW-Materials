@@ -11,7 +11,7 @@
 
 DO $$
 DECLARE
-  target_email TEXT := 'YOUR_INITIAL_ADMIN_EMAIL@example.com'; -- <--- REPLACE WITH DESIRED ROOT ADMIN EMAIL
+  target_email TEXT := 'jithendra.jishnu2005@gmail.com'; -- <--- ROOT ADMIN EMAIL
   target_uid UUID;
 BEGIN
   -- Look up target user by email in auth.users

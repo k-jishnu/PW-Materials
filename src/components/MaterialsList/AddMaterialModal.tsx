@@ -421,21 +421,22 @@ export const AddMaterialModal: React.FC<AddMaterialModalProps> = ({
                 width: '34px',
                 height: '34px',
                 borderRadius: '2px',
-                background: 'var(--accent-lime)',
+                background: '#0F172A',
                 border: '2px solid var(--color-border)',
                 boxShadow: 'var(--shadow-hard-xs)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                color: '#1E293B',
                 flexShrink: 0,
+                overflow: 'hidden',
               }}
             >
               {/* PW Materials app logo */}
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#1E293B" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M16.5 9.4 7.55 4.24a1.78 1.78 0 0 0-2.5 1.55v12.42a1.78 1.78 0 0 0 2.5 1.55L16.5 14.6a1.78 1.78 0 0 0 0-3.2z" />
-                <path d="M21 7v10" />
-              </svg>
+              <img
+                src="/assets/aistudio/pwelc_logo_d0991148.png"
+                alt="PW Materials Logo"
+                style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+              />
             </div>
             <div>
               <h3

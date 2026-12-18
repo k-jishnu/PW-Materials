@@ -11,6 +11,16 @@
 import { supabaseService } from './supabaseClient';
 import { UserProfile, UserRole, ApprovalStatus, AuditLogEntry } from '@/types';
 
+export const ROOT_ADMIN_EMAILS = [
+  'jithendra.jishnu2005@gmail.com',
+  'prabha.gnana.k@gmail.com',
+];
+
+export function isRootAdminEmail(email?: string | null): boolean {
+  if (!email) return false;
+  return ROOT_ADMIN_EMAILS.includes(email.trim().toLowerCase());
+}
+
 class AuthService {
   /**
    * Get the current active session
@@ -62,10 +72,169 @@ class AuthService {
         console.warn('Error fetching profile from Supabase:', error.message);
         return null;
       }
-      return data as UserProfile | null;
+
+      if (data) {
+        const profile = data as UserProfile;
+        // Promote root admin if whitelisted
+        if (isRootAdminEmail(profile.email) && (profile.role !== 'ROOT_ADMIN' || profile.approval_status !== 'APPROVED')) {
+          profile.role = 'ROOT_ADMIN';
+          profile.approval_status = 'APPROVED';
+          // Non-blocking sync to DB
+          Promise.resolve(
+            client
+              .from('profiles')
+              .update({
+                role: 'ROOT_ADMIN',
+                approval_status: 'APPROVED',
+                approved_at: new Date().toISOString(),
+              })
+              .eq('id', userId)
+          ).catch(() => {});
+        }
+        return profile;
+      }
+
+      // If user exists in auth.users but has no row in public.profiles yet, self-heal:
+      const { data: { user } } = await client.auth.getUser();
+      if (user && user.id === userId) {
+        return await this.ensureProfile(user);
+      }
+
+      return null;
     } catch (e) {
       console.error('getProfile exception:', e);
       return null;
+    }
+  }
+
+  /**
+   * Ensure a profile row exists in public.profiles for the authenticated user.
+   * - Automatically inserts new user rows with default PENDING approval status so admin can approve from UI
+   * - Whitelisted ROOT_ADMIN (e.g. jithendra.jishnu2005@gmail.com) gets ROOT_ADMIN & APPROVED status immediately
+   * - Falls back cleanly if Supabase RLS or table has issues without crashing
+   */
+  public async ensureProfile(user: any): Promise<UserProfile> {
+    const defaultName =
+      user.user_metadata?.full_name ||
+      user.user_metadata?.name ||
+      (user.email ? user.email.split('@')[0] : 'User');
+    const defaultMobile =
+      user.user_metadata?.mobile_number ||
+      user.user_metadata?.phone ||
+      user.phone ||
+      '';
+    const provider =
+      user.app_metadata?.provider ||
+      user.user_metadata?.provider ||
+      (user.identities && user.identities[0]?.provider) ||
+      'google';
+
+    const isRoot = isRootAdminEmail(user.email);
+    const expectedRole: UserRole = isRoot ? 'ROOT_ADMIN' : 'VIEWER';
+    const expectedStatus: ApprovalStatus = isRoot ? 'APPROVED' : 'PENDING';
+
+    const fallbackProfile: UserProfile = {
+      id: user.id,
+      email: user.email || '',
+      full_name: defaultName,
+      mobile_number: defaultMobile,
+      role: expectedRole,
+      approval_status: expectedStatus,
+      auth_provider: provider,
+      registration_method: provider,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+      approved_at: isRoot ? new Date().toISOString() : undefined,
+    };
+
+    const client = supabaseService.getClient();
+    if (!client) {
+      return fallbackProfile;
+    }
+
+    try {
+      // 1. Check if profile already exists in public.profiles
+      const { data: existing, error: fetchError } = await client
+        .from('profiles')
+        .select('*')
+        .eq('id', user.id)
+        .maybeSingle();
+
+      if (existing) {
+        let profile = existing as UserProfile;
+        // If user is a root admin, ensure their status in DB is ROOT_ADMIN / APPROVED
+        if (isRoot && (profile.role !== 'ROOT_ADMIN' || profile.approval_status !== 'APPROVED')) {
+          try {
+            const { data: updated } = await client
+              .from('profiles')
+              .update({
+                role: 'ROOT_ADMIN',
+                approval_status: 'APPROVED',
+                approved_at: new Date().toISOString(),
+              })
+              .eq('id', user.id)
+              .select()
+              .maybeSingle();
+            if (updated) profile = updated as UserProfile;
+          } catch (e) {
+            console.warn('Could not update root admin profile:', e);
+            profile.role = 'ROOT_ADMIN';
+            profile.approval_status = 'APPROVED';
+          }
+        }
+        return profile;
+      }
+
+      // 2. Profile does not exist: insert new row into public.profiles
+      const newProfileRow = {
+        id: user.id,
+        email: user.email || '',
+        full_name: defaultName,
+        mobile_number: defaultMobile,
+        role: expectedRole,
+        approval_status: expectedStatus,
+        auth_provider: provider,
+        registration_method: provider,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+        approved_at: isRoot ? new Date().toISOString() : null,
+      };
+
+      const { data: inserted, error: insertError } = await client
+        .from('profiles')
+        .upsert(newProfileRow, { onConflict: 'id' })
+        .select()
+        .maybeSingle();
+
+      if (insertError) {
+        console.warn('Could not insert profile into Supabase profiles table:', insertError.message);
+        return fallbackProfile;
+      }
+
+      // Record registration in audit logs (non-blocking)
+      try {
+        await client.from('audit_logs').insert({
+          actor_id: user.id,
+          actor_email: user.email,
+          action: 'USER_REGISTERED',
+          target_id: user.id,
+          target_type: 'user',
+          details: {
+            auth_provider: provider,
+            registration_method: provider,
+            email: user.email,
+            approval_status: expectedStatus,
+            role: expectedRole,
+          },
+        });
+      } catch {
+        // Non-blocking
+      }
+
+      return (inserted || fallbackProfile) as UserProfile;
+    } catch (err) {
+      console.error('ensureProfile exception:', err);
+      return fallbackProfile;
     }
   }
 
@@ -131,6 +300,7 @@ class AuthService {
 
   /**
    * Sign in or sign up with Google OAuth via Supabase
+   * Dynamically constructs redirectTo using window.location.origin so it works seamlessly on Vercel or any custom domain.
    */
   public async signInWithGoogle(): Promise<{
     url?: string;
@@ -145,7 +315,7 @@ class AuthService {
     }
 
     const redirectTo =
-      typeof window !== 'undefined'
+      typeof window !== 'undefined' && window.location?.origin
         ? `${window.location.origin}/auth/callback`
         : 'https://pwmaterials.vercel.app/auth/callback';
 
@@ -175,7 +345,7 @@ class AuthService {
     const { data, error } = await client.auth.signInWithOAuth({
       provider: 'google',
       options: {
-        redirectTo,
+        redirectTo: `${window.location.origin}/auth/callback`,
         skipBrowserRedirect: isInIframe,
         queryParams: {
           access_type: 'offline',
@@ -187,6 +357,11 @@ class AuthService {
     if (error) {
       if (popup && !popup.closed) popup.close();
       throw error;
+    }
+
+    if (!isInIframe && data?.url && typeof window !== 'undefined') {
+      window.location.href = data.url;
+      return { url: data.url };
     }
 
     if (isInIframe && data?.url) {

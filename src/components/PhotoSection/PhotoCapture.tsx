@@ -5,7 +5,6 @@ import {
   Upload,
   RotateCw,
   X,
-  Sparkles,
   AlertCircle,
   RefreshCw,
   FileText,
@@ -424,7 +423,7 @@ export const PhotoCapture: React.FC<PhotoCaptureProps> = ({
             )}
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
-              <Sparkles size={17} color="#1E293B" className="spin" />
+              <RefreshCw size={16} color="#1E293B" className="animate-spin" />
               <h3 style={{ fontSize: '16px', margin: 0 }}>Recognizing Material</h3>
             </div>
 
@@ -694,7 +693,7 @@ export const PhotoCapture: React.FC<PhotoCaptureProps> = ({
               className="btn btn-primary"
               style={{ flex: 1, minWidth: '150px' }}
             >
-              <Sparkles size={14} />
+              <ArrowRight size={14} strokeWidth={2.3} />
               <span>Extract Details</span>
             </button>
           </div>

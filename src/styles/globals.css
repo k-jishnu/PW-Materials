@@ -257,12 +257,46 @@ p, span, div, label, input, select, textarea, button {
     padding: 14px 16px;
     border-left: none !important;
   }
-  .bento-stats-cell:nth-child(odd) {
+  /* Right column cells (Total Invoices, etc.) get a crisp left divider */
+  .bento-stats-cell:nth-child(odd):not(.bento-stats-lead) {
     border-left: 2px solid var(--color-border) !important;
   }
-  .bento-stats-cell:nth-child(n+4) {
+  /* Add crisp bottom dash/line under Total Materials (child 2) and Total Invoices (child 3) to form two clean boxes */
+  .bento-stats-cell:nth-child(2),
+  .bento-stats-cell:nth-child(3) {
+    border-bottom: 2px solid var(--color-border);
+  }
+  /* If This Month Spend (child 4) is alone on the bottom row, span full width */
+  .bento-stats-cell:nth-child(4):last-child {
+    grid-column: 1 / -1;
+  }
+  .bento-stats-cell:nth-child(n+5) {
     border-top: 2px solid var(--color-border);
   }
+}
+
+/* Custom & Native Select Styling Matching Theme */
+select, select.input-base {
+  font-family: var(--font-mono);
+  background-color: #FFFFFF;
+  color: var(--text-primary);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+select option {
+  background-color: #FFFFFF;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  padding: 8px 10px;
+}
+
+select option:checked,
+select option:hover,
+select option:focus {
+  background-color: var(--accent-lime) !important;
+  color: #1E293B !important;
 }
 
 /* 3. Materials Split Featured + List Grid */

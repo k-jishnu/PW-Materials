@@ -216,17 +216,63 @@ export const useDownload = (purchases: PurchaseRecord[]) => {
         document.body.removeChild(link);
         URL.revokeObjectURL(url);
       } else if (format === 'pdf') {
-        const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+        const [jspdfMod, autotableMod] = (await Promise.all([
           import('jspdf'),
           import('jspdf-autotable'),
-        ]);
-        const doc = new jsPDF({ orientation: 'landscape' });
+        ])) as any[];
+        const JsPDFClass = jspdfMod.default?.jsPDF || jspdfMod.jsPDF || jspdfMod.default;
+        const autoTable = autotableMod.default?.default || autotableMod.default || autotableMod;
+        const doc = new JsPDFClass({ orientation: 'landscape', unit: 'mm', format: 'a4' });
 
-        // Header
-        doc.setFontSize(18);
+        // Load logo
+        let logoDataUrl: string | null = null;
+        try {
+          const res = await fetch('/assets/aistudio/pwelc_logo_d0991148.png');
+          if (res.ok) {
+            const blob = await res.blob();
+            logoDataUrl = await new Promise<string>((resolve) => {
+              const reader = new FileReader();
+              reader.onloadend = () => resolve(reader.result as string);
+              reader.onerror = () => resolve('');
+              reader.readAsDataURL(blob);
+            });
+          }
+        } catch {
+          // Graceful fallback if image unavailable
+        }
+
+        // 1. Top Logo Box (Crisp dark slate border & background)
+        if (logoDataUrl) {
+          doc.setFillColor(15, 23, 42); // #0F172A
+          doc.setDrawColor(30, 41, 59); // #1E293B
+          doc.setLineWidth(0.4);
+          doc.roundedRect(14, 9, 16, 16, 1, 1, 'FD');
+          try {
+            doc.addImage(logoDataUrl, 'PNG', 14.5, 9.5, 15, 15);
+          } catch {
+            // Ignore image rendering error
+          }
+        }
+
+        const textStartX = logoDataUrl ? 34 : 14;
+
+        // 2. Soft Lime PW MATERIALS Badge
+        doc.setFillColor(217, 249, 157); // #D9F99D
+        doc.setDrawColor(30, 41, 59);
+        doc.setLineWidth(0.3);
+        doc.rect(textStartX, 9, 28, 5, 'FD');
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(7.5);
         doc.setTextColor(30, 41, 59);
-        doc.text('PW Materials - Material Purchase Statement', 14, 18);
+        doc.text('PW MATERIALS', textStartX + 2.5, 12.8);
 
+        // 3. Main Title
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(14);
+        doc.setTextColor(30, 41, 59);
+        doc.text('MATERIAL PURCHASE STATEMENT', textStartX, 19.5);
+
+        // 4. Subtitle (Period, Filters, Generated Date)
         const activeFilterParts: string[] = [];
         if (vendorFilter !== 'all') activeFilterParts.push(`Vendor: ${vendorFilter}`);
         if (projectFilter !== 'all') {
@@ -235,21 +281,68 @@ export const useDownload = (purchases: PurchaseRecord[]) => {
         if (gstFilter !== 'all') {
           activeFilterParts.push(`Tax: ${gstFilter === 'gst' ? 'GST Only' : 'Non-GST Only'}`);
         }
+        const filterSuffix = activeFilterParts.length > 0 ? `  •  ${activeFilterParts.join('  •  ')}` : '';
 
-        doc.setFontSize(10);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8);
         doc.setTextColor(100, 116, 139);
-        const filterSuffix = activeFilterParts.length > 0 ? ` | ${activeFilterParts.join(' • ')}` : '';
         doc.text(
-          `Period: ${startDate} to ${endDate}${filterSuffix} | Generated: ${new Date().toLocaleDateString('en-IN')}`,
-          14,
-          26
+          `Period: ${startDate} to ${endDate}${filterSuffix}  |  Generated: ${new Date().toLocaleDateString('en-IN')}`,
+          textStartX,
+          24.5
         );
 
-        doc.text(
-          `Records: ${records.length} | Total Purchases: ₹${filteredTotals.netAmount.toLocaleString('en-IN')} | Total Input GST: ₹${filteredTotals.gstAmount.toLocaleString('en-IN')}`,
-          14,
-          32
-        );
+        // 5. Right-Hand Bento Summary Strip (3 boxes matching Neo-Brutalism)
+        // Box 1: Records
+        doc.setFillColor(255, 255, 255);
+        doc.setDrawColor(30, 41, 59);
+        doc.setLineWidth(0.35);
+        doc.rect(184, 9, 26, 16, 'FD');
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(6.5);
+        doc.setTextColor(100, 116, 139);
+        doc.text('RECORDS', 186.5, 13.5);
+        doc.setFont('courier', 'bold');
+        doc.setFontSize(11);
+        doc.setTextColor(30, 41, 59);
+        doc.text(String(records.length), 186.5, 21);
+
+        // Box 2: Total Purchases
+        doc.setFillColor(217, 249, 157); // Soft lime
+        doc.setDrawColor(30, 41, 59);
+        doc.rect(212, 9, 36, 16, 'FD');
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(6.5);
+        doc.setTextColor(30, 41, 59);
+        doc.text('TOTAL PURCHASES', 214.5, 13.5);
+        doc.setFont('courier', 'bold');
+        doc.setFontSize(9.5);
+        doc.text(`Rs. ${Math.round(filteredTotals.netAmount).toLocaleString('en-IN')}`, 214.5, 21);
+
+        // Box 3: Total Input GST
+        doc.setFillColor(196, 181, 253); // Soft lavender
+        doc.setDrawColor(30, 41, 59);
+        doc.rect(250, 9, 33, 16, 'FD');
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(6.5);
+        doc.setTextColor(30, 41, 59);
+        doc.text('INPUT GST', 252.5, 13.5);
+        doc.setFont('courier', 'bold');
+        doc.setFontSize(9.5);
+        doc.text(`Rs. ${Math.round(filteredTotals.gstAmount).toLocaleString('en-IN')}`, 252.5, 21);
+
+        // Horizontal divider line
+        doc.setDrawColor(30, 41, 59);
+        doc.setLineWidth(0.4);
+        doc.line(14, 28, 283, 28);
+
+        // 6. Table Formatting (Using Rs. instead of broken glyphs)
+        const safeCurrencyPDF = (v: any) =>
+          typeof v === 'number' && !isNaN(v) ? `Rs. ${Math.round(v).toLocaleString('en-IN')}` : '—';
+        const safeQtyPDF = (q: any, u: any) =>
+          typeof q === 'number' && !isNaN(q) ? `${q} ${u || ''}`.trim() : '—';
+        const safeTaxRatePDF = (r: any) =>
+          typeof r === 'number' && !isNaN(r) ? `${r}%` : '—';
 
         const tableColumn = [
           '#',
@@ -259,10 +352,10 @@ export const useDownload = (purchases: PurchaseRecord[]) => {
           'Vendor',
           'Project',
           'Qty',
-          'Rate (₹)',
-          'SubTotal (₹)',
+          'Rate (Rs.)',
+          'SubTotal (Rs.)',
           'GST (%)',
-          'Net Total (₹)',
+          'Net Total (Rs.)',
         ];
 
         const tableRows = records.map((r, i) => [
@@ -272,23 +365,62 @@ export const useDownload = (purchases: PurchaseRecord[]) => {
           r.item || 'Unspecified Item',
           r.vendor || '—',
           resolveRecordProject(r) || '—',
-          safeQty(r.quantity, r.unit),
-          safeCurrency(r.unitPrice),
-          safeCurrency(r.totalPrice),
-          safeTaxRate(r.gstRate),
-          safeCurrency(r.netAmount),
+          safeQtyPDF(r.quantity, r.unit),
+          safeCurrencyPDF(r.unitPrice),
+          safeCurrencyPDF(r.totalPrice),
+          safeTaxRatePDF(r.gstRate),
+          safeCurrencyPDF(r.netAmount),
         ]);
 
         autoTable(doc, {
-          startY: 38,
+          startY: 32,
           head: [tableColumn],
           body:
             tableRows.length > 0
               ? tableRows
               : [['—', '—', '—', 'No records match selected filters', '—', '—', '—', '—', '—', '—', '—']],
-          theme: 'striped',
-          headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontStyle: 'bold' },
-          styles: { fontSize: 8.5, cellPadding: 2.5 },
+          theme: 'grid',
+          headStyles: {
+            fillColor: [30, 41, 59],
+            textColor: [255, 255, 255],
+            fontStyle: 'bold',
+            fontSize: 8,
+            lineWidth: 0.3,
+            lineColor: [30, 41, 59],
+          },
+          bodyStyles: {
+            textColor: [30, 41, 59],
+            fontSize: 7.5,
+            font: 'courier',
+            cellPadding: 2.2,
+            lineWidth: 0.15,
+            lineColor: [203, 213, 225],
+          },
+          alternateRowStyles: {
+            fillColor: [248, 250, 252],
+          },
+          columnStyles: {
+            0: { halign: 'center', cellWidth: 8 },
+            1: { halign: 'center', cellWidth: 22 },
+            2: { halign: 'left', cellWidth: 24 },
+            3: { halign: 'left' },
+            4: { halign: 'left' },
+            5: { halign: 'left', cellWidth: 24 },
+            6: { halign: 'right', cellWidth: 16 },
+            7: { halign: 'right', cellWidth: 22 },
+            8: { halign: 'right', cellWidth: 24 },
+            9: { halign: 'center', cellWidth: 16 },
+            10: { halign: 'right', cellWidth: 24, fontStyle: 'bold' },
+          },
+          didDrawPage: (data: any) => {
+            const pageHeight = doc.internal.pageSize.getHeight();
+            const pageWidth = doc.internal.pageSize.getWidth();
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(7.5);
+            doc.setTextColor(148, 163, 184);
+            doc.text('PW Materials Inventory Ledger • Confidential Report', 14, pageHeight - 6);
+            doc.text(`Page ${data.pageNumber} of ${data.pageCount}`, pageWidth - 28, pageHeight - 6);
+          },
         });
 
         doc.save(`${fileName}.pdf`);
