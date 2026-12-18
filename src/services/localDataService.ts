@@ -89,6 +89,7 @@ export function insertMaterial(materialData: {
   name: string;
   vendor?: string;
   company?: string;
+  project?: string;
   price?: number;
   quantity?: number;
   unit?: string;
@@ -131,6 +132,7 @@ export function insertMaterial(materialData: {
     sku,
     vendor: materialData.vendor?.trim() || '',
     company: materialData.company?.trim() || '',
+    project: materialData.project?.trim() || undefined,
     quantity: typeof materialData.quantity === 'number' && !isNaN(materialData.quantity) ? materialData.quantity : quantity,
     unit: materialData.unit || "no's",
     unitPrice,

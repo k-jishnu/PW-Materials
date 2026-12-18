@@ -47,13 +47,13 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({ onNavigate
 
   return (
     <div
+      className="bg-graph-paper"
       style={{
         minHeight: '100vh',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         padding: '24px 16px',
-        backgroundColor: 'var(--bg-page)',
         boxSizing: 'border-box',
       }}
     >
@@ -62,19 +62,30 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({ onNavigate
         style={{
           width: '100%',
           maxWidth: '440px',
-          padding: '32px 28px',
-          background: 'var(--bg-card)',
+          padding: 0,
+          background: '#FFFFFF',
+          border: '2px solid var(--color-border)',
+          borderRadius: '2px',
+          boxShadow: '4px 4px 0 #1E293B',
+          overflow: 'hidden',
           boxSizing: 'border-box',
         }}
       >
-        <div style={{ textAlign: 'center', marginBottom: '24px' }}>
+        <div
+          style={{
+            textAlign: 'center',
+            padding: '24px 24px 20px',
+            borderBottom: '2px solid var(--color-border)',
+            background: '#FFFFFF',
+          }}
+        >
           <div
             style={{
               width: '48px',
               height: '48px',
-              borderRadius: 'var(--radius-md)',
-              backgroundColor: 'var(--color-logo-bg)',
-              border: '2.5px solid var(--color-border)',
+              borderRadius: '2px',
+              backgroundColor: 'var(--accent-lime)',
+              border: '2px solid var(--color-border)',
               boxShadow: 'var(--shadow-hard-xs)',
               display: 'inline-flex',
               alignItems: 'center',
@@ -82,179 +93,166 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({ onNavigate
               marginBottom: '12px',
             }}
           >
-            <Lock size={22} strokeWidth={2.5} color="#202020" />
+            <Lock size={22} strokeWidth={2.2} color="#1E293B" />
           </div>
-          <h1 style={{ fontSize: '24px', fontWeight: 900, color: 'var(--text-primary)', fontFamily: 'var(--font-serif)', margin: 0 }}>
+          <h1 style={{ fontSize: '22px', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
             Set New Password
           </h1>
-          <p style={{ fontSize: '13px', color: 'var(--text-secondary)', marginTop: '4px' }}>
+          <p style={{ fontSize: '13px', color: 'var(--text-secondary)', marginTop: '6px', marginBottom: 0 }}>
             Choose a strong password to secure your PW Materials account.
           </p>
         </div>
 
-        {isSuccess ? (
-          <div
-            style={{
-              background: 'var(--color-success)',
-              border: '2px solid var(--color-border)',
-              borderRadius: 'var(--radius-md)',
-              padding: '16px',
-              boxShadow: 'var(--shadow-hard-xs)',
-              textAlign: 'center',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '12px',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
-              <CheckCircle2 size={20} strokeWidth={2.5} />
-              <strong style={{ fontSize: '15px' }}>Password Updated!</strong>
-            </div>
-            <p style={{ fontSize: '13px', color: 'var(--text-primary)', margin: 0, lineHeight: 1.5 }}>
-              Your password has been changed successfully. You can now sign in with your new credentials.
-            </p>
-            <button
-              type="button"
-              onClick={() => onNavigate('/login')}
-              className="btn btn-primary"
-              style={{ marginTop: '8px', height: '40px', fontSize: '13px' }}
+        <div style={{ padding: '24px' }}>
+          {isSuccess ? (
+            <div
+              style={{
+                background: 'var(--accent-mint)',
+                border: '2px solid var(--color-border)',
+                borderRadius: '2px',
+                padding: '16px',
+                boxShadow: 'var(--shadow-hard-xs)',
+                textAlign: 'center',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '12px',
+              }}
             >
-              Sign In Now
-            </button>
-          </div>
-        ) : (
-          <>
-            {errorMessage && (
-              <div
-                style={{
-                  background: '#FEE2E2',
-                  border: '2px solid #EF4444',
-                  borderRadius: 'var(--radius-md)',
-                  padding: '10px 14px',
-                  marginBottom: '20px',
-                  color: '#991B1B',
-                  fontSize: '13px',
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: '8px',
-                  lineHeight: 1.4,
-                }}
-              >
-                <AlertCircle size={18} style={{ flexShrink: 0, marginTop: '1px' }} />
-                <span>{errorMessage}</span>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
+                <CheckCircle2 size={20} strokeWidth={2.3} color="#15803D" />
+                <strong style={{ fontSize: '15px' }}>Password Updated!</strong>
               </div>
-            )}
-
-            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '13px', fontWeight: 800, marginBottom: '6px', color: 'var(--text-primary)' }}>
-                  New Password (min. 6 characters)
-                </label>
-                <div style={{ position: 'relative' }}>
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
-                    style={{
-                      width: '100%',
-                      height: '42px',
-                      padding: '0 38px 0 38px',
-                      borderRadius: 'var(--radius-md)',
-                      border: '2px solid var(--color-border)',
-                      fontFamily: 'inherit',
-                      fontSize: '14px',
-                      background: '#FFFFFF',
-                      boxSizing: 'border-box',
-                    }}
-                  />
-                  <Lock
-                    size={16}
-                    color="var(--text-secondary)"
-                    style={{ position: 'absolute', left: '12px', top: '13px', pointerEvents: 'none' }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    style={{
-                      position: 'absolute',
-                      right: '10px',
-                      top: '10px',
-                      background: 'none',
-                      border: 'none',
-                      cursor: 'pointer',
-                      color: 'var(--text-secondary)',
-                      padding: '2px',
-                    }}
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  >
-                    {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '13px', fontWeight: 800, marginBottom: '6px', color: 'var(--text-primary)' }}>
-                  Confirm New Password
-                </label>
-                <div style={{ position: 'relative' }}>
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    required
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="••••••••"
-                    style={{
-                      width: '100%',
-                      height: '42px',
-                      padding: '0 12px 0 38px',
-                      borderRadius: 'var(--radius-md)',
-                      border: '2px solid var(--color-border)',
-                      fontFamily: 'inherit',
-                      fontSize: '14px',
-                      background: '#FFFFFF',
-                      boxSizing: 'border-box',
-                    }}
-                  />
-                  <Lock
-                    size={16}
-                    color="var(--text-secondary)"
-                    style={{ position: 'absolute', left: '12px', top: '13px', pointerEvents: 'none' }}
-                  />
-                </div>
-              </div>
-
+              <p style={{ fontSize: '13px', color: 'var(--text-primary)', margin: 0, lineHeight: 1.5 }}>
+                Your password has been changed successfully. You can now sign in with your new credentials.
+              </p>
               <button
-                type="submit"
-                disabled={isLoading}
+                type="button"
+                onClick={() => onNavigate('/login')}
                 className="btn btn-primary"
-                style={{
-                  width: '100%',
-                  height: '44px',
-                  fontSize: '14px',
-                  marginTop: '4px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '8px',
-                }}
+                style={{ marginTop: '8px', height: '42px', fontSize: '13px' }}
               >
-                {isLoading ? (
-                  <>
-                    <RefreshCw size={16} className="spin" />
-                    <span>Updating password...</span>
-                  </>
-                ) : (
-                  <>
-                    <span>Save New Password</span>
-                    <ArrowRight size={16} strokeWidth={2.5} />
-                  </>
-                )}
+                Sign In Now
               </button>
-            </form>
-          </>
-        )}
+            </div>
+          ) : (
+            <>
+              {errorMessage && (
+                <div
+                  style={{
+                    background: 'var(--accent-danger)',
+                    border: '2px solid var(--color-border)',
+                    borderRadius: '2px',
+                    padding: '10px 14px',
+                    marginBottom: '20px',
+                    color: '#991B1B',
+                    fontSize: '13px',
+                    fontWeight: 700,
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: '8px',
+                    lineHeight: 1.4,
+                  }}
+                >
+                  <AlertCircle size={18} style={{ flexShrink: 0, marginTop: '1px' }} />
+                  <span>{errorMessage}</span>
+                </div>
+              )}
+
+              <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, textTransform: 'uppercase', marginBottom: '6px', color: 'var(--text-primary)' }}>
+                    New Password (min. 6 characters)
+                  </label>
+                  <div style={{ position: 'relative' }}>
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className="input-base"
+                      style={{
+                        padding: '0 38px 0 38px',
+                        fontSize: '14px',
+                      }}
+                    />
+                    <Lock
+                      size={16}
+                      color="var(--text-secondary)"
+                      style={{ position: 'absolute', left: '12px', top: '14px', pointerEvents: 'none' }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      style={{
+                        position: 'absolute',
+                        right: '10px',
+                        top: '11px',
+                        background: 'none',
+                        border: 'none',
+                        cursor: 'pointer',
+                        color: 'var(--text-secondary)',
+                        padding: '2px',
+                      }}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    >
+                      {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, textTransform: 'uppercase', marginBottom: '6px', color: 'var(--text-primary)' }}>
+                    Confirm New Password
+                  </label>
+                  <div style={{ position: 'relative' }}>
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className="input-base"
+                      style={{
+                        padding: '0 12px 0 38px',
+                        fontSize: '14px',
+                      }}
+                    />
+                    <Lock
+                      size={16}
+                      color="var(--text-secondary)"
+                      style={{ position: 'absolute', left: '12px', top: '14px', pointerEvents: 'none' }}
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isLoading}
+                  className="btn btn-primary"
+                  style={{
+                    width: '100%',
+                    height: '44px',
+                    fontSize: '13px',
+                    marginTop: '4px',
+                  }}
+                >
+                  {isLoading ? (
+                    <>
+                      <RefreshCw size={16} className="spin" />
+                      <span>Updating password...</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>Save New Password</span>
+                      <ArrowRight size={16} strokeWidth={2.5} />
+                    </>
+                  )}
+                </button>
+              </form>
+            </>
+          )}
+        </div>
       </div>
     </div>
   );

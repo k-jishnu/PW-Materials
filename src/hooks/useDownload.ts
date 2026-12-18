@@ -1,12 +1,15 @@
 // src/hooks/useDownload.ts
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useMemo } from 'react';
 import { PurchaseRecord } from '@/types';
-import * as XLSX from 'xlsx';
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
+import { preferencesService } from '@/services/preferencesService';
 
 export type PresetRange = 'today' | '7days' | '30days' | 'custom' | '1day' | '1week' | '1month';
 export type ExportFormat = 'xlsx' | 'pdf' | 'csv';
+export type GSTFilterType = 'all' | 'gst' | 'non-gst';
+
+function resolveRecordProject(record: PurchaseRecord): string {
+  return (record.project || preferencesService.getRecordProject(record.id) || '').trim();
+}
 
 export const useDownload = (purchases: PurchaseRecord[]) => {
   const [datePreset, setDatePreset] = useState<PresetRange>('30days');
@@ -18,11 +21,16 @@ export const useDownload = (purchases: PurchaseRecord[]) => {
   const [endDate, setEndDate] = useState<string>(() => {
     return new Date().toISOString().split('T')[0];
   });
+  const [vendorFilter, setVendorFilter] = useState<string>('all');
+  const [projectFilter, setProjectFilter] = useState<string>('all');
+  const [gstFilter, setGstFilter] = useState<GSTFilterType>('all');
   const [format, setFormat] = useState<ExportFormat>('xlsx');
   const [isExporting, setIsExporting] = useState(false);
 
   const applyPreset = useCallback((preset: PresetRange) => {
     setDatePreset(preset);
+    if (preset === 'custom') return;
+
     const end = new Date();
     const start = new Date();
 
@@ -38,20 +46,94 @@ export const useDownload = (purchases: PurchaseRecord[]) => {
     setEndDate(end.toISOString().split('T')[0]);
   }, []);
 
+  const resetFilters = useCallback(() => {
+    setVendorFilter('all');
+    setProjectFilter('all');
+    setGstFilter('all');
+    applyPreset('30days');
+  }, [applyPreset]);
+
+  const availableVendors = useMemo(() => {
+    const set = new Set<string>();
+    purchases.forEach((p) => {
+      const v = (p.vendor || '').trim();
+      if (v) set.add(v);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [purchases]);
+
+  const availableProjects = useMemo(() => {
+    const set = new Set<string>();
+    purchases.forEach((p) => {
+      const proj = resolveRecordProject(p);
+      if (proj) set.add(proj);
+    });
+    preferencesService.getPreferences().projects.forEach((proj) => {
+      if (proj.name.trim()) set.add(proj.name.trim());
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [purchases]);
+
   const isDateRangeInvalid = startDate > endDate;
 
   const getFilteredRecords = useCallback(() => {
     if (startDate > endDate) return [];
     return purchases.filter((p) => {
-      if (!p.date) return true;
-      const recordDate = p.date.split('T')[0];
-      return recordDate >= startDate && recordDate <= endDate;
-    });
-  }, [purchases, startDate, endDate]);
+      if (p.date) {
+        const recordDate = p.date.split('T')[0];
+        if (recordDate < startDate || recordDate > endDate) {
+          return false;
+        }
+      }
 
-  const exportData = useCallback(async () => {
+      if (vendorFilter !== 'all') {
+        const v = (p.vendor || '').trim();
+        if (v !== vendorFilter) return false;
+      }
+
+      if (projectFilter !== 'all') {
+        const proj = resolveRecordProject(p);
+        if (projectFilter === '__unassigned__') {
+          if (proj !== '') return false;
+        } else if (proj !== projectFilter) {
+          return false;
+        }
+      }
+
+      if (gstFilter === 'gst' && !p.isGSTInvoice) return false;
+      if (gstFilter === 'non-gst' && p.isGSTInvoice) return false;
+
+      return true;
+    });
+  }, [purchases, startDate, endDate, vendorFilter, projectFilter, gstFilter]);
+
+  const filteredRecords = useMemo(() => getFilteredRecords(), [getFilteredRecords]);
+
+  const filteredTotals = useMemo(() => {
+    return filteredRecords.reduce(
+      (acc, r) => {
+        const net =
+          typeof r.netAmount === 'number'
+            ? r.netAmount
+            : (r.totalPrice || 0) + (r.gstAmount || 0);
+        const gst = typeof r.gstAmount === 'number' ? r.gstAmount : 0;
+        return {
+          netAmount: acc.netAmount + net,
+          gstAmount: acc.gstAmount + gst,
+        };
+      },
+      { netAmount: 0, gstAmount: 0 }
+    );
+  }, [filteredRecords]);
+
+  const exportData = useCallback(async (): Promise<{
+    success: boolean;
+    count?: number;
+    format?: ExportFormat;
+    error?: string;
+  }> => {
     setIsExporting(true);
-    const records = getFilteredRecords();
+    const records = filteredRecords;
 
     try {
       const fileName = `PW_Materials_Statement_${startDate}_to_${endDate}`;
@@ -64,12 +146,14 @@ export const useDownload = (purchases: PurchaseRecord[]) => {
         typeof r === 'number' && !isNaN(r) ? `${r}%` : '—';
 
       if (format === 'xlsx') {
+        const XLSX = await import('xlsx');
         const worksheetData = records.map((r, idx) => ({
           'Sl No': idx + 1,
           Date: r.date || '—',
           'SKU / SWC': r.sku || '—',
           'Material Item': r.item || 'Unspecified Item',
           Vendor: r.vendor || '—',
+          'Project / Site': resolveRecordProject(r) || '—',
           Company: r.company || 'PW',
           Quantity: r.quantity !== null && r.quantity !== undefined ? `${r.quantity} ${r.unit || ''}`.trim() : '—',
           'Unit Price (₹)': typeof r.unitPrice === 'number' ? r.unitPrice : '',
@@ -82,7 +166,9 @@ export const useDownload = (purchases: PurchaseRecord[]) => {
         }));
 
         const wb = XLSX.utils.book_new();
-        const ws = XLSX.utils.json_to_sheet(worksheetData.length > 0 ? worksheetData : [{ 'Status': 'No records for selected period' }]);
+        const ws = XLSX.utils.json_to_sheet(
+          worksheetData.length > 0 ? worksheetData : [{ Status: 'No records for selected filters' }]
+        );
         XLSX.utils.book_append_sheet(wb, ws, 'Purchases Statement');
         XLSX.writeFile(wb, `${fileName}.xlsx`);
       } else if (format === 'csv') {
@@ -92,6 +178,7 @@ export const useDownload = (purchases: PurchaseRecord[]) => {
           'SKU',
           'Item',
           'Vendor',
+          'Project',
           'Company',
           'Quantity',
           'UnitPrice',
@@ -107,6 +194,7 @@ export const useDownload = (purchases: PurchaseRecord[]) => {
           r.sku || '',
           `"${String(r.item || '').replace(/"/g, '""')}"`,
           `"${String(r.vendor || '').replace(/"/g, '""')}"`,
+          `"${String(resolveRecordProject(r)).replace(/"/g, '""')}"`,
           `"${String(r.company || 'PW').replace(/"/g, '""')}"`,
           r.quantity !== null && r.quantity !== undefined ? `"${r.quantity} ${r.unit || ''}"` : '""',
           typeof r.unitPrice === 'number' ? r.unitPrice : '',
@@ -126,28 +214,39 @@ export const useDownload = (purchases: PurchaseRecord[]) => {
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
+        URL.revokeObjectURL(url);
       } else if (format === 'pdf') {
+        const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+          import('jspdf'),
+          import('jspdf-autotable'),
+        ]);
         const doc = new jsPDF({ orientation: 'landscape' });
 
         // Header
         doc.setFontSize(18);
-        doc.setTextColor(13, 71, 161); // PW Materials Blue
+        doc.setTextColor(30, 41, 59);
         doc.text('PW Materials - Material Purchase Statement', 14, 18);
+
+        const activeFilterParts: string[] = [];
+        if (vendorFilter !== 'all') activeFilterParts.push(`Vendor: ${vendorFilter}`);
+        if (projectFilter !== 'all') {
+          activeFilterParts.push(`Project: ${projectFilter === '__unassigned__' ? 'Unassigned' : projectFilter}`);
+        }
+        if (gstFilter !== 'all') {
+          activeFilterParts.push(`Tax: ${gstFilter === 'gst' ? 'GST Only' : 'Non-GST Only'}`);
+        }
 
         doc.setFontSize(10);
         doc.setTextColor(100, 116, 139);
+        const filterSuffix = activeFilterParts.length > 0 ? ` | ${activeFilterParts.join(' • ')}` : '';
         doc.text(
-          `Statement Period: ${startDate} to ${endDate} | Generated on: ${new Date().toLocaleDateString('en-IN')}`,
+          `Period: ${startDate} to ${endDate}${filterSuffix} | Generated: ${new Date().toLocaleDateString('en-IN')}`,
           14,
           26
         );
 
-        // Calculate Totals safely
-        const totalNet = records.reduce((acc, curr) => acc + (typeof curr.netAmount === 'number' ? curr.netAmount : 0), 0);
-        const totalGST = records.reduce((acc, curr) => acc + (typeof curr.gstAmount === 'number' ? curr.gstAmount : 0), 0);
-
         doc.text(
-          `Total Purchases: ₹${totalNet.toLocaleString('en-IN')} | Total Input GST: ₹${totalGST.toLocaleString('en-IN')}`,
+          `Records: ${records.length} | Total Purchases: ₹${filteredTotals.netAmount.toLocaleString('en-IN')} | Total Input GST: ₹${filteredTotals.gstAmount.toLocaleString('en-IN')}`,
           14,
           32
         );
@@ -158,6 +257,7 @@ export const useDownload = (purchases: PurchaseRecord[]) => {
           'SKU',
           'Material Item',
           'Vendor',
+          'Project',
           'Qty',
           'Rate (₹)',
           'SubTotal (₹)',
@@ -171,6 +271,7 @@ export const useDownload = (purchases: PurchaseRecord[]) => {
           r.sku || '—',
           r.item || 'Unspecified Item',
           r.vendor || '—',
+          resolveRecordProject(r) || '—',
           safeQty(r.quantity, r.unit),
           safeCurrency(r.unitPrice),
           safeCurrency(r.totalPrice),
@@ -181,21 +282,29 @@ export const useDownload = (purchases: PurchaseRecord[]) => {
         autoTable(doc, {
           startY: 38,
           head: [tableColumn],
-          body: tableRows.length > 0 ? tableRows : [['—', '—', '—', 'No records found in selected date range', '—', '—', '—', '—', '—', '—']],
+          body:
+            tableRows.length > 0
+              ? tableRows
+              : [['—', '—', '—', 'No records match selected filters', '—', '—', '—', '—', '—', '—', '—']],
           theme: 'striped',
-          headStyles: { fillColor: [37, 99, 235], textColor: [255, 255, 255], fontStyle: 'bold' },
-          styles: { fontSize: 9, cellPadding: 2.5 },
+          headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontStyle: 'bold' },
+          styles: { fontSize: 8.5, cellPadding: 2.5 },
         });
 
         doc.save(`${fileName}.pdf`);
       }
-    } catch (e) {
+
+      return { success: true, count: records.length, format };
+    } catch (e: any) {
       console.error('Export error:', e);
-      alert('Error generating export file. Please try again.');
+      return {
+        success: false,
+        error: e?.message || 'Error generating export file. Please try again.',
+      };
     } finally {
       setIsExporting(false);
     }
-  }, [getFilteredRecords, format, startDate, endDate]);
+  }, [filteredRecords, filteredTotals, format, startDate, endDate, vendorFilter, projectFilter, gstFilter]);
 
   return {
     datePreset,
@@ -204,11 +313,21 @@ export const useDownload = (purchases: PurchaseRecord[]) => {
     setStartDate,
     endDate,
     setEndDate,
+    vendorFilter,
+    setVendorFilter,
+    projectFilter,
+    setProjectFilter,
+    gstFilter,
+    setGstFilter,
+    availableVendors,
+    availableProjects,
+    resetFilters,
     format,
     setFormat,
     isExporting,
     exportData,
-    filteredCount: getFilteredRecords().length,
+    filteredCount: filteredRecords.length,
+    filteredTotals,
     isDateRangeInvalid,
   };
 };

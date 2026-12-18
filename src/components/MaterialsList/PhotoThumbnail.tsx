@@ -1,7 +1,8 @@
 // src/components/MaterialsList/PhotoThumbnail.tsx
 import React, { useState, useEffect } from 'react';
-import { FileText, Image as ImageIcon, Eye } from 'lucide-react';
+import { FileText, Image as ImageIcon } from 'lucide-react';
 import { getPhoto, isPdfDocument } from '@/services/localPhotoStorage';
+import { supabaseService } from '@/services/supabaseClient';
 
 interface PhotoThumbnailProps {
   photoUrl?: string | null;
@@ -29,7 +30,7 @@ export const PhotoThumbnail: React.FC<PhotoThumbnailProps> = ({
       return;
     }
 
-    if (photoUrl.startsWith('data:')) {
+    if (photoUrl.startsWith('data:') || photoUrl.startsWith('http://') || photoUrl.startsWith('https://')) {
       setDataUrl(photoUrl);
       setIsPdf(isPdfDocument(photoUrl));
       return;
@@ -38,22 +39,42 @@ export const PhotoThumbnail: React.FC<PhotoThumbnailProps> = ({
     let isMounted = true;
     setLoading(true);
 
-    getPhoto(photoUrl)
-      .then((record) => {
-        if (!isMounted) return;
-        if (record && record.data) {
-          setDataUrl(record.data);
-          setIsPdf(isPdfDocument(record.mimeType || record.data));
-        } else {
-          setDataUrl(null);
-        }
-      })
-      .catch(() => {
-        if (isMounted) setDataUrl(null);
-      })
-      .finally(() => {
-        if (isMounted) setLoading(false);
-      });
+    if (photoUrl.startsWith('uploads/')) {
+      supabaseService
+        .getSignedPhotoUrl(photoUrl)
+        .then((signedUrl) => {
+          if (!isMounted) return;
+          if (signedUrl) {
+            setDataUrl(signedUrl);
+            setIsPdf(isPdfDocument(photoUrl));
+          } else {
+            setDataUrl(null);
+          }
+        })
+        .catch(() => {
+          if (isMounted) setDataUrl(null);
+        })
+        .finally(() => {
+          if (isMounted) setLoading(false);
+        });
+    } else {
+      getPhoto(photoUrl)
+        .then((record) => {
+          if (!isMounted) return;
+          if (record && record.data) {
+            setDataUrl(record.data);
+            setIsPdf(isPdfDocument(record.mimeType || record.data));
+          } else {
+            setDataUrl(null);
+          }
+        })
+        .catch(() => {
+          if (isMounted) setDataUrl(null);
+        })
+        .finally(() => {
+          if (isMounted) setLoading(false);
+        });
+    }
 
     return () => {
       isMounted = false;
@@ -87,11 +108,11 @@ export const PhotoThumbnail: React.FC<PhotoThumbnailProps> = ({
       style={{
         width: `${size}px`,
         height: `${size}px`,
-        borderRadius: 'var(--radius-sm)',
+        borderRadius: '2px',
         overflow: 'hidden',
         border: '2px solid var(--color-border)',
-        boxShadow: '1.5px 1.5px 0 var(--color-border)',
-        background: isPdf ? 'var(--color-accent-blue)' : '#FFFFFF',
+        boxShadow: 'var(--shadow-hard-xs)',
+        background: isPdf ? 'var(--accent-sky)' : '#FFFFFF',
         cursor: onClick ? 'pointer' : 'default',
         padding: 0,
         display: 'inline-flex',
@@ -107,7 +128,7 @@ export const PhotoThumbnail: React.FC<PhotoThumbnailProps> = ({
       {loading ? (
         <div style={{ width: '100%', height: '100%', background: '#F1F5F9' }} />
       ) : isPdf ? (
-        <FileText size={Math.round(size * 0.55)} strokeWidth={2.4} style={{ color: '#202020' }} />
+        <FileText size={Math.round(size * 0.55)} strokeWidth={2.2} style={{ color: '#1E293B' }} />
       ) : dataUrl ? (
         <img
           src={dataUrl}
@@ -135,7 +156,6 @@ export const PhotoThumbnail: React.FC<PhotoThumbnailProps> = ({
             fontWeight: 900,
             padding: '0 2px',
             lineHeight: '10px',
-            borderRadius: '2px 0 0 0',
           }}
         >
           PDF

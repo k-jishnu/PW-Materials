@@ -80,6 +80,7 @@ export interface Material {
   };
   invoiceNumber?: string;
   invoiceDate?: string;
+  project?: string;
   photoUrl?: string; // Preview / thumbnail
   createdAt: string;
   updatedAt: string;
@@ -94,6 +95,7 @@ export interface PurchaseRecord {
   sku: string;
   vendor: string;
   company: string;
+  project?: string;
   quantity: number;
   unit: string;
   unitPrice: number;
@@ -107,6 +109,26 @@ export interface PurchaseRecord {
   confidenceAverage: number;
   createdAt: string;
   invoiceNumber?: string;
+}
+
+export interface ProjectBudget {
+  id: string;
+  name: string;
+  budget: number;
+  notes?: string;
+  createdAt: string;
+}
+
+export interface AppPreferences {
+  defaultCurrency: 'INR (₹)' | 'USD ($)' | 'EUR (€)';
+  defaultUnit: string;
+  defaultGSTRate: number;
+  cameraPreference: 'webcam' | 'native';
+  enableCropper: boolean;
+  defaultProject: string;
+  projects: ProjectBudget[];
+  recordProjects?: Record<string, string>;
+  updatedAt: string;
 }
 
 // Normalized Database Entities

@@ -250,13 +250,13 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
       <div
         style={{
           background: '#FFFFFF',
-          borderRadius: 'var(--radius-lg)',
+          borderRadius: '2px',
           width: '100%',
           maxWidth: '680px',
           maxHeight: '92vh',
-          boxShadow: 'var(--shadow-hard-lg)',
+          boxShadow: '4px 4px 0 #1E293B',
           overflow: 'hidden',
-          border: '2.5px solid var(--color-border)',
+          border: '2px solid var(--color-border)',
           display: 'flex',
           flexDirection: 'column',
         }}
@@ -265,40 +265,53 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
         <div
           style={{
             padding: '14px 18px',
-            borderBottom: '2.5px solid var(--color-border)',
+            borderBottom: '2px solid var(--color-border)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            background: 'var(--bg-card)',
+            background: '#FFFFFF',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Crop size={20} strokeWidth={2.5} color="var(--text-primary)" />
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <div
+              style={{
+                width: '32px',
+                height: '32px',
+                borderRadius: '2px',
+                background: 'var(--accent-lime)',
+                border: '2px solid var(--color-border)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Crop size={17} strokeWidth={2.2} color="#1E293B" />
+            </div>
             <h3
               style={{
                 fontSize: '17px',
-                fontWeight: 900,
+                fontWeight: 700,
                 color: 'var(--text-primary)',
-                fontFamily: 'var(--font-serif)',
                 margin: 0,
               }}
             >
-              Adjust & Crop Material
+              Adjust &amp; Crop Material
             </h3>
           </div>
           <button
             type="button"
             onClick={onCancel}
             className="btn-icon"
-            style={{ width: '32px', height: '32px' }}
+            style={{ width: '34px', height: '34px' }}
             aria-label="Close image editor"
           >
-            <X size={16} strokeWidth={2.5} />
+            <X size={16} strokeWidth={2.2} />
           </button>
         </div>
 
         {/* Modal Body / Canvas Viewport */}
         <div
+          className="bg-graph-paper"
           style={{
             padding: '16px',
             display: 'flex',
@@ -306,7 +319,6 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
             alignItems: 'center',
             gap: '14px',
             overflowY: 'auto',
-            background: '#F4EAE0',
           }}
         >
           {/* Instructions banner */}
@@ -315,7 +327,7 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
               width: '100%',
               background: '#FFFFFF',
               border: '2px solid var(--color-border)',
-              borderRadius: 'var(--radius-md)',
+              borderRadius: '2px',
               boxShadow: 'var(--shadow-hard-xs)',
               padding: '8px 12px',
               fontSize: '12px',
@@ -357,10 +369,10 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
               width: '100%',
               maxWidth: '520px',
               height: '340px',
-              background: '#1F2421',
-              borderRadius: 'var(--radius-md)',
-              border: '2.5px solid var(--color-border)',
-              boxShadow: 'var(--shadow-hard-sm)',
+              background: '#0F172A',
+              borderRadius: '2px',
+              border: '2px solid var(--color-border)',
+              boxShadow: 'var(--shadow-hard-xs)',
               overflow: 'hidden',
               display: 'flex',
               alignItems: 'center',
@@ -417,8 +429,8 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
                 top: `${cropBox.y}%`,
                 width: `${cropBox.width}%`,
                 height: `${cropBox.height}%`,
-                border: '2.5px solid #FFE9A3',
-                boxShadow: '0 0 0 1px #202020, inset 0 0 0 1px #202020',
+                border: '2px solid #D9F99D',
+                boxShadow: '0 0 0 1px #1E293B, inset 0 0 0 1px #1E293B',
                 cursor: 'grab',
                 boxSizing: 'border-box',
                 touchAction: 'none',
@@ -456,9 +468,9 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
                   left: '-7px',
                   width: '18px',
                   height: '18px',
-                  backgroundColor: '#FFE9A3',
-                  border: '2px solid #202020',
-                  borderRadius: '3px',
+                  backgroundColor: '#D9F99D',
+                  border: '2px solid #1E293B',
+                  borderRadius: '2px',
                   cursor: 'nwse-resize',
                   touchAction: 'none',
                 }}
@@ -472,9 +484,9 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
                   right: '-7px',
                   width: '18px',
                   height: '18px',
-                  backgroundColor: '#FFE9A3',
-                  border: '2px solid #202020',
-                  borderRadius: '3px',
+                  backgroundColor: '#D9F99D',
+                  border: '2px solid #1E293B',
+                  borderRadius: '2px',
                   cursor: 'nesw-resize',
                   touchAction: 'none',
                 }}
@@ -488,9 +500,9 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
                   right: '-7px',
                   width: '18px',
                   height: '18px',
-                  backgroundColor: '#FFE9A3',
-                  border: '2px solid #202020',
-                  borderRadius: '3px',
+                  backgroundColor: '#D9F99D',
+                  border: '2px solid #1E293B',
+                  borderRadius: '2px',
                   cursor: 'nwse-resize',
                   touchAction: 'none',
                 }}
@@ -504,9 +516,9 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
                   left: '-7px',
                   width: '18px',
                   height: '18px',
-                  backgroundColor: '#FFE9A3',
-                  border: '2px solid #202020',
-                  borderRadius: '3px',
+                  backgroundColor: '#D9F99D',
+                  border: '2px solid #1E293B',
+                  borderRadius: '2px',
                   cursor: 'nesw-resize',
                   touchAction: 'none',
                 }}
@@ -533,7 +545,7 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
                 gap: '6px',
                 background: '#FFFFFF',
                 padding: '4px 8px',
-                borderRadius: 'var(--radius-md)',
+                borderRadius: '2px',
                 border: '2px solid var(--color-border)',
                 boxShadow: 'var(--shadow-hard-xs)',
               }}
@@ -543,9 +555,9 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
                 onClick={handleRotateLeft}
                 className="btn-icon"
                 title="Rotate 90° CCW"
-                style={{ width: '34px', height: '34px', background: 'var(--bg-card)' }}
+                style={{ width: '34px', height: '34px', background: 'var(--bg-surface-subtle)' }}
               >
-                <RotateCcw size={16} strokeWidth={2.5} />
+                <RotateCcw size={16} strokeWidth={2.2} />
               </button>
               <span style={{ fontSize: '12px', fontWeight: 700, minWidth: '42px', textAlign: 'center' }}>
                 {rotation}°
@@ -555,9 +567,9 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
                 onClick={handleRotateRight}
                 className="btn-icon"
                 title="Rotate 90° CW"
-                style={{ width: '34px', height: '34px', background: 'var(--bg-card)' }}
+                style={{ width: '34px', height: '34px', background: 'var(--bg-surface-subtle)' }}
               >
-                <RotateCw size={16} strokeWidth={2.5} />
+                <RotateCw size={16} strokeWidth={2.2} />
               </button>
             </div>
 
@@ -568,7 +580,7 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
                 gap: '6px',
                 background: '#FFFFFF',
                 padding: '4px 8px',
-                borderRadius: 'var(--radius-md)',
+                borderRadius: '2px',
                 border: '2px solid var(--color-border)',
                 boxShadow: 'var(--shadow-hard-xs)',
               }}
@@ -579,9 +591,9 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
                 disabled={zoom <= 1}
                 className="btn-icon"
                 title="Zoom Out"
-                style={{ width: '34px', height: '34px', background: 'var(--bg-card)', opacity: zoom <= 1 ? 0.5 : 1 }}
+                style={{ width: '34px', height: '34px', background: 'var(--bg-surface-subtle)', opacity: zoom <= 1 ? 0.5 : 1 }}
               >
-                <ZoomOut size={16} strokeWidth={2.5} />
+                <ZoomOut size={16} strokeWidth={2.2} />
               </button>
               <span style={{ fontSize: '12px', fontWeight: 700, minWidth: '42px', textAlign: 'center' }}>
                 {Math.round(zoom * 100)}%
@@ -592,9 +604,9 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
                 disabled={zoom >= 3}
                 className="btn-icon"
                 title="Zoom In"
-                style={{ width: '34px', height: '34px', background: 'var(--bg-card)', opacity: zoom >= 3 ? 0.5 : 1 }}
+                style={{ width: '34px', height: '34px', background: 'var(--bg-surface-subtle)', opacity: zoom >= 3 ? 0.5 : 1 }}
               >
-                <ZoomIn size={16} strokeWidth={2.5} />
+                <ZoomIn size={16} strokeWidth={2.2} />
               </button>
             </div>
           </div>
@@ -604,11 +616,11 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
         <div
           style={{
             padding: '14px 18px',
-            borderTop: '2.5px solid var(--color-border)',
+            borderTop: '2px solid var(--color-border)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            background: 'var(--bg-surface)',
+            background: '#FFFFFF',
           }}
         >
           <button

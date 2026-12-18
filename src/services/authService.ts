@@ -323,6 +323,83 @@ class AuthService {
   }
 
   /**
+   * Update the current user's display profile (Full Name & Mobile Number) in public.profiles
+   */
+  public async updateOwnProfile(
+    userId: string,
+    updates: { full_name: string; mobile_number: string }
+  ): Promise<UserProfile | null> {
+    const client = supabaseService.getClient();
+    if (!client) {
+      throw new Error('Supabase client is not connected.');
+    }
+
+    const cleanName = updates.full_name.trim();
+    const cleanMobile = updates.mobile_number.trim();
+
+    const { data, error } = await client
+      .from('profiles')
+      .update({
+        full_name: cleanName,
+        mobile_number: cleanMobile,
+      })
+      .eq('id', userId)
+      .select()
+      .maybeSingle();
+
+    if (error) {
+      throw error;
+    }
+
+    // Keep auth user metadata in sync as well (non-blocking)
+    try {
+      await client.auth.updateUser({
+        data: {
+          full_name: cleanName,
+          name: cleanName,
+          mobile_number: cleanMobile,
+          phone: cleanMobile,
+        },
+      });
+    } catch {
+      // Non-blocking metadata sync
+    }
+
+    if (!data) {
+      throw new Error(
+        'Profile update was blocked by database permissions. Ask an administrator to enable the self-update policy on public.profiles.'
+      );
+    }
+
+    return data as UserProfile;
+  }
+
+  /**
+   * Record an account deletion request in public.audit_logs
+   */
+  public async requestAccountDeletion(userId: string, email: string) {
+    const client = supabaseService.getClient();
+    if (!client) {
+      throw new Error('Supabase client is not connected.');
+    }
+
+    const { error } = await client.from('audit_logs').insert({
+      actor_id: userId,
+      actor_email: email,
+      action: 'ACCOUNT_DELETION_REQUESTED',
+      target_id: userId,
+      target_type: 'user',
+      details: {
+        requested_at: new Date().toISOString(),
+        email,
+      },
+    });
+
+    if (error) throw error;
+    return true;
+  }
+
+  /**
    * Sign out
    */
   public async signOut() {

@@ -6,21 +6,77 @@ export const useCamera = () => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const nativeCameraInputRef = useRef<HTMLInputElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
 
   const [isCapturing, setIsCapturing] = useState(false);
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
   const [hasPermission, setHasPermission] = useState<boolean | null>(null);
   const [flashActive, setFlashActive] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const [canUseLiveWebcam, setCanUseLiveWebcam] = useState<boolean>(() => {
+    try {
+      const policy = (document as any).permissionsPolicy || (document as any).featurePolicy;
+      if (policy && typeof policy.allowsFeature === 'function' && !policy.allowsFeature('camera')) {
+        return false;
+      }
+    } catch {
+      // Ignore policy check errors
+    }
+    return true;
+  });
 
-  const stopCamera = useCallback(() => {
+  useEffect(() => {
+    let active = true;
+    try {
+      const policy = (document as any).permissionsPolicy || (document as any).featurePolicy;
+      if (policy && typeof policy.allowsFeature === 'function' && !policy.allowsFeature('camera')) {
+        setCanUseLiveWebcam(false);
+        return;
+      }
+    } catch {
+      // Ignore
+    }
+
+    if (typeof navigator !== 'undefined' && navigator.permissions && typeof navigator.permissions.query === 'function') {
+      navigator.permissions
+        .query({ name: 'camera' as PermissionName })
+        .then((status) => {
+          if (!active) return;
+          if (status.state === 'denied') {
+            setCanUseLiveWebcam(false);
+          } else {
+            setCanUseLiveWebcam(true);
+          }
+          status.onchange = () => {
+            if (!active) return;
+            setCanUseLiveWebcam(status.state !== 'denied');
+          };
+        })
+        .catch(() => {
+          // Ignore browsers that do not support permissions.query({ name: 'camera' })
+        });
+    }
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const stopTracks = useCallback(() => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    }
     if (videoRef.current && videoRef.current.srcObject) {
       const stream = videoRef.current.srcObject as MediaStream;
       stream.getTracks().forEach((track) => track.stop());
       videoRef.current.srcObject = null;
     }
-    setIsCapturing(false);
   }, []);
+
+  const stopCamera = useCallback(() => {
+    stopTracks();
+    setIsCapturing(false);
+  }, [stopTracks]);
 
   const triggerNativeCamera = useCallback(() => {
     setCameraError(null);
@@ -39,39 +95,33 @@ export const useCamera = () => {
   const startCamera = useCallback(async () => {
     setCameraError(null);
 
-    // Check if getUserMedia is available in this browser/context
-    // On mobile over insecure HTTP (e.g., http://192.168.x.x:3000), mediaDevices is disabled by browser security
     const hasMediaDevices =
       typeof navigator !== 'undefined' &&
       !!navigator.mediaDevices &&
       typeof navigator.mediaDevices.getUserMedia === 'function';
 
     if (!hasMediaDevices) {
-      // Seamlessly trigger native camera on mobile/insecure context
-      if (nativeCameraInputRef.current) {
-        nativeCameraInputRef.current.click();
-        return;
-      }
-      setCameraError('Camera API requires HTTPS or a secure browser context. Please use File Upload.');
+      setCanUseLiveWebcam(false);
+      setCameraError('NO_CAMERA_API');
       return;
     }
 
+    const isInIframe = typeof window !== 'undefined' && window.self !== window.top;
+
     try {
-      // Stop previous stream if running
-      stopCamera();
+      stopTracks();
 
       let stream: MediaStream;
       try {
         stream = await navigator.mediaDevices.getUserMedia({
           video: {
             facingMode: { ideal: facingMode },
-            width: { ideal: 1920 },
-            height: { ideal: 1080 },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
           },
           audio: false,
         });
       } catch (constraintErr: any) {
-        // Fallback to basic video constraint if ideal facingMode or resolution is rejected by laptop webcam
         console.warn('Ideal constraints failed, attempting basic video constraint:', constraintErr);
         stream = await navigator.mediaDevices.getUserMedia({
           video: true,
@@ -79,25 +129,28 @@ export const useCamera = () => {
         });
       }
 
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play();
-        setIsCapturing(true);
-        setHasPermission(true);
-      }
+      streamRef.current = stream;
+      setCanUseLiveWebcam(true);
+      setHasPermission(true);
+      setIsCapturing(true);
     } catch (err: any) {
       console.warn('Camera stream error:', err);
+      stopTracks();
       setHasPermission(false);
       setIsCapturing(false);
 
       const errName = err?.name || '';
       const errMsg = err?.message || '';
-
-      if (
+      const isDenied =
         errName === 'NotAllowedError' ||
         errName === 'PermissionDeniedError' ||
-        errMsg.toLowerCase().includes('permission denied')
-      ) {
+        errMsg.toLowerCase().includes('permission denied') ||
+        errMsg.toLowerCase().includes('permissions policy');
+
+      if (isDenied && isInIframe) {
+        setCanUseLiveWebcam(false);
+        setCameraError('IFRAME_BLOCKED');
+      } else if (isDenied) {
         setCameraError('PERMISSION_DENIED');
       } else if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
         setCameraError('NO_DEVICE');
@@ -107,7 +160,21 @@ export const useCamera = () => {
         setCameraError(errMsg || 'Camera permission denied or camera not available');
       }
     }
-  }, [facingMode, stopCamera]);
+  }, [facingMode, stopTracks]);
+
+  // Attach active MediaStream once <video ref={videoRef} /> is mounted by isCapturing=true
+  useEffect(() => {
+    const videoEl = videoRef.current;
+    const stream = streamRef.current;
+    if (!isCapturing || !videoEl || !stream) return;
+
+    if (videoEl.srcObject !== stream) {
+      videoEl.srcObject = stream;
+    }
+    videoEl.play().catch((playErr) => {
+      console.warn('Video play error:', playErr);
+    });
+  }, [isCapturing]);
 
   const toggleFacingMode = useCallback(() => {
     setFacingMode((prev) => (prev === 'environment' ? 'user' : 'environment'));
@@ -118,14 +185,15 @@ export const useCamera = () => {
     if (isCapturing) {
       startCamera();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [facingMode]);
 
   // Clean up tracks on unmount
   useEffect(() => {
     return () => {
-      stopCamera();
+      stopTracks();
     };
-  }, [stopCamera]);
+  }, [stopTracks]);
 
   const capturePhoto = useCallback((): Promise<string> => {
     return new Promise((resolve, reject) => {
@@ -134,7 +202,6 @@ export const useCamera = () => {
         return;
       }
 
-      // Trigger 100ms flash overlay
       setFlashActive(true);
       setTimeout(() => setFlashActive(false), 200);
 
@@ -179,15 +246,17 @@ export const useCamera = () => {
         return;
       }
 
-      // 2. Validate file type (JPEG, PNG, WebP, GIF, or PDF)
-      const validTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf'];
+      // 2. Validate file type (any image/* or PDF)
       const fileExt = file.name.split('.').pop()?.toLowerCase();
-      const isPdfExt = fileExt === 'pdf';
-      const isImgExt = ['jpg', 'jpeg', 'png', 'webp', 'gif'].includes(fileExt || '');
+      const isPdf = file.type === 'application/pdf' || fileExt === 'pdf';
+      const isImgExt = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'heic', 'heif', 'avif'].includes(
+        fileExt || ''
+      );
+      const isImgMime = file.type.startsWith('image/');
 
-      if (!validTypes.includes(file.type) && !isPdfExt && !isImgExt) {
+      if (!isPdf && !isImgMime && !isImgExt) {
         e.target.value = '';
-        const msg = `Unsupported file type (${file.type || fileExt || 'unknown'}). Supported formats: JPEG, PNG, WebP, and PDF invoices.`;
+        const msg = `Unsupported file type (${file.type || fileExt || 'unknown'}). Supported formats: JPG, PNG, WebP, and PDF invoices.`;
         if (onError) onError(msg);
         else setCameraError(msg);
         return;
@@ -198,13 +267,12 @@ export const useCamera = () => {
         const result = event.target?.result as string;
         if (!result) return;
 
-        // For PDF, pass data URL directly without image optimization
-        if (file.type === 'application/pdf' || isPdfExt) {
+        if (isPdf) {
           onFileReady(result);
           return;
         }
 
-        // Auto-optimize images to max 1600px & JPEG 0.85 so mobile payloads are ~250KB instead of 5-8MB
+        // Auto-optimize images to max 1600px & JPEG 0.85 so payloads are fast & crisp
         const img = new Image();
         img.onload = () => {
           const maxDim = 1600;
@@ -256,6 +324,7 @@ export const useCamera = () => {
     hasPermission,
     flashActive,
     cameraError,
+    canUseLiveWebcam,
     startCamera,
     stopCamera,
     capturePhoto,

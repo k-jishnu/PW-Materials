@@ -51,12 +51,12 @@ export const PendingApprovalPage: React.FC<PendingApprovalPageProps> = ({ onNavi
     'Email';
 
   return (
-    <div className="pending-approval-page">
+    <div className="pending-approval-page bg-graph-paper">
       <div className="card pending-approval-card">
         {/* Compact Header */}
         <div className="pending-approval-header">
           <div className="pending-approval-icon">
-            <Clock size={24} strokeWidth={2.5} color="#D97706" />
+            <Clock size={22} strokeWidth={2.2} color="#1E293B" />
           </div>
 
           <h1 className="pending-approval-title">
@@ -68,68 +68,70 @@ export const PendingApprovalPage: React.FC<PendingApprovalPageProps> = ({ onNavi
           </p>
         </div>
 
-        {/* Account Details Box */}
-        <div className="pending-approval-details">
-          <div className="pending-approval-row">
-            <span className="pending-approval-label">Account Name</span>
-            <span className="pending-approval-value" title={accountName}>
-              {accountName}
-            </span>
+        <div className="pending-approval-body">
+          {/* Account Details Box */}
+          <div className="pending-approval-details">
+            <div className="pending-approval-row">
+              <span className="pending-approval-label">Account Name</span>
+              <span className="pending-approval-value" title={accountName}>
+                {accountName}
+              </span>
+            </div>
+
+            <div className="pending-approval-row pending-approval-row-email">
+              <span className="pending-approval-label">Account Email</span>
+              <span className="pending-approval-value" title={accountEmail}>
+                {accountEmail}
+              </span>
+            </div>
+
+            <div className="pending-approval-row">
+              <span className="pending-approval-label">Approval Status</span>
+              <span className="pending-approval-badge">PENDING REVIEW</span>
+            </div>
+
+            <div className="pending-approval-row">
+              <span className="pending-approval-label">Registration Method</span>
+              <span className="pending-approval-value" style={{ textTransform: 'capitalize' }}>
+                {registrationMethod}
+              </span>
+            </div>
           </div>
 
-          <div className="pending-approval-row pending-approval-row-email">
-            <span className="pending-approval-label">Account Email</span>
-            <span className="pending-approval-value" title={accountEmail}>
-              {accountEmail}
-            </span>
+          {/* Check Status Feedback */}
+          {checkStatusMessage && (
+            <div className="pending-approval-feedback">
+              {checkStatusMessage}
+            </div>
+          )}
+
+          {/* Action Buttons */}
+          <div className="pending-approval-actions">
+            <button
+              type="button"
+              onClick={handleRefresh}
+              disabled={isChecking}
+              className="btn btn-primary pending-approval-btn"
+            >
+              <RefreshCw size={15} className={isChecking ? 'animate-spin' : ''} />
+              <span>{isChecking ? 'Checking...' : 'Refresh Status'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="btn btn-secondary pending-approval-btn"
+            >
+              <LogOut size={15} />
+              <span>Sign Out</span>
+            </button>
           </div>
 
-          <div className="pending-approval-row">
-            <span className="pending-approval-label">Approval Status</span>
-            <span className="pending-approval-badge">PENDING REVIEW</span>
-          </div>
-
-          <div className="pending-approval-row">
-            <span className="pending-approval-label">Registration Method</span>
-            <span className="pending-approval-value" style={{ textTransform: 'capitalize' }}>
-              {registrationMethod}
-            </span>
-          </div>
+          {/* Guidance Footer */}
+          <p className="pending-approval-footer">
+            Need expedited access? Contact your PW Materials administrator directly.
+          </p>
         </div>
-
-        {/* Check Status Feedback */}
-        {checkStatusMessage && (
-          <div className="pending-approval-feedback">
-            {checkStatusMessage}
-          </div>
-        )}
-
-        {/* Action Buttons */}
-        <div className="pending-approval-actions">
-          <button
-            type="button"
-            onClick={handleRefresh}
-            disabled={isChecking}
-            className="btn btn-primary pending-approval-btn"
-          >
-            <RefreshCw size={15} className={isChecking ? 'animate-spin' : ''} />
-            <span>{isChecking ? 'Checking...' : 'Refresh Status'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleSignOut}
-            className="btn btn-secondary pending-approval-btn"
-          >
-            <LogOut size={15} />
-            <span>Sign Out</span>
-          </button>
-        </div>
-
-        {/* Guidance Footer */}
-        <p className="pending-approval-footer">
-          Need expedited access? Contact your PW Materials administrator directly.
-        </p>
       </div>
     </div>
   );

@@ -1,70 +1,93 @@
 /* src/styles/tokens.css */
-/* PW Materials — Ice Aqua Neo-Brutalist Design Tokens */
+/* PW Materials — Light, Clean Grid Bento Neo-Brutalism Design Tokens */
 :root {
   /* Global Page & Surface Colors */
-  --bg-page: #FFF4E8;               /* Light yellow / warm cream page background */
-  --bg-card: #EAF8FA;               /* Primary card background / Light Aqua */
-  --bg-surface: #FFFFFF;            /* White surface */
-  --bg-surface-subtle: #EAF8FA;     /* Light Aqua subtle surface */
-  --bg-surface-hover: #DDF4F7;      /* Hover state on aqua */
+  --bg-page: #FFFFFF;               /* Pure crisp white canvas */
+  --bg-card: #FFFFFF;               /* Pure white grid cell surface */
+  --bg-surface: #FFFFFF;            /* Pure white inner surface */
+  --bg-surface-subtle: #F8FAFC;     /* Subtle cool white surface */
+  --bg-surface-hover: #F1F5F9;      /* Gentle hover surface */
 
-  /* Text & Outlines */
-  --color-border: #202020;          /* Crisp black outline */
-  --text-primary: #202020;          /* Bold black text */
-  --text-secondary: #555B61;        /* Secondary text */
-  --text-muted: #737A82;
+  /* Grid Divider & Crisp Borders */
+  --color-border: #1E293B;          /* Crisp 2px dark slate divider */
+  --color-border-subtle: #CBD5E1;   /* Subtle inner table row divider */
+  --grid-line: #E2E8F0;             /* Graph-paper grid line color */
+  --text-primary: #1E293B;          /* Dark slate primary text */
+  --text-secondary: #475569;        /* Readable slate secondary text */
+  --text-muted: #64748B;
 
-  /* Primary Action Colors (Purple) */
-  --color-primary: #C9A3F5;         /* Purple primary button */
-  --color-primary-hover: #B98AEF;   /* Purple hover */
-  --color-primary-surface: #E9DCFA; /* Light purple surface */
-  --color-primary-selected: #D8C2F5;/* Selected purple state */
-  --color-primary-text: #202020;    /* Bold black text */
+  /* Bento Pastel Accents (Light, Soft & Airy) */
+  --accent-lime: #D9F99D;           /* Light pastel lime primary CTA & brand */
+  --accent-lime-hover: #BEF264;     /* Hover state lime */
+  --accent-lavender: #C4B5FD;       /* Soft lavender section & action accent */
+  --accent-lavender-soft: #EDE9FE;  /* Ultra-soft lavender tint */
+  --accent-lavender-hover: #A78BFA; /* Interactive lavender hover */
+  --accent-pink: #FBCFE8;           /* Soft blush pink panel & accent */
+  --accent-pink-soft: #FDF2F8;      /* Ultra-soft blush tint */
+  --accent-sky: #E0F2FE;            /* Light sky info accent */
+  --accent-amber: #FDE68A;          /* Soft amber pending review badge */
+  --accent-mint: #D1FAE5;           /* Soft mint approved / success */
+  --accent-danger: #FECACA;         /* Soft coral red danger / sign out */
+  --accent-danger-text: #991B1B;    /* Accessible dark red text */
 
-  /* Brand & Highlight Colors (Yellow) */
-  --color-logo-bg: #FFF0BC;         /* Logo background / Light Yellow */
-  --color-yellow: #FFF0BC;          /* Light Yellow */
-  --color-butter-yellow: #FFE9A3;   /* Butter Yellow */
-  --color-pale-yellow: #FFF5D6;     /* Pale Yellow */
-  --color-yellow-hover: #FFE9A3;
+  /* Semantic Aliases */
+  --color-primary: var(--accent-lime);
+  --color-primary-hover: var(--accent-lime-hover);
+  --color-primary-surface: var(--accent-lime);
+  --color-primary-selected: var(--accent-lime);
+  --color-primary-text: #1E293B;
 
-  /* Supporting & Status Colors */
-  --color-soft-teal: #B8E6E8;       /* Soft teal */
-  --color-mint: #DDF3E8;            /* Mint */
-  --color-success: #BFE8D0;         /* Success pastel green */
-  --color-warning: #FFE9A3;         /* Warning pastel yellow */
-  --color-error: #FFD3D3;           /* Error soft pastel red/pink */
-  --color-lavender: #E9DCFA;        /* Lavender surface */
+  --color-sky: var(--accent-sky);
+  --color-sky-hover: #BAE6FD;
+  --color-sky-surface: var(--accent-sky);
+  --color-sky-selected: var(--accent-lavender-soft);
 
-  /* Semantic Aliases for backwards compatibility */
-  --color-coral: #C9A3F5;           /* Remapped to purple */
-  --color-coral-hover: #B98AEF;
-  --color-teal: #BFE8D0;            /* Remapped to pastel mint/success */
-  --color-teal-hover: #AEE0C2;
+  --tint-butter: var(--accent-amber);
+  --tint-sky: var(--accent-sky);
+  --tint-mint: var(--accent-mint);
+  --tint-pink: var(--accent-pink);
+  --tint-lavender: var(--accent-lavender);
 
-  --border-color: #202020;
-  --border-color-hover: #000000;
-  --border-color-focus: #202020;
+  --color-logo-bg: var(--accent-lime);
+  --color-yellow: var(--accent-amber);
+  --color-butter-yellow: var(--accent-amber);
+  --color-pale-yellow: #FEFCE8;
+  --color-yellow-hover: var(--accent-lime);
+  --color-soft-teal: var(--accent-sky);
+  --color-mint: var(--accent-mint);
+  --color-success: var(--accent-mint);
+  --color-warning: var(--accent-amber);
+  --color-error: var(--accent-danger);
+  --color-error-text: var(--accent-danger-text);
+  --color-lavender: var(--accent-lavender);
+  --color-coral: var(--accent-lime);
+  --color-coral-hover: var(--accent-lime-hover);
+  --color-teal: var(--accent-mint);
+  --color-teal-hover: #A7F3D0;
 
-  /* Typography */
-  --font-serif: "Merriweather", Georgia, serif;
-  --font-sans: "Merriweather", Georgia, serif;
-  --font-mono: 'IBM Plex Mono', 'SF Mono', Menlo, Consolas, monospace;
+  --border-color: #1E293B;
+  --border-color-hover: #0F172A;
+  --border-color-focus: #1E293B;
 
-  /* Neo-Brutalist Hard Offset Shadows (NO BLUR!) */
-  --shadow-hard-xs: 2px 2px 0 #202020;
-  --shadow-hard-sm: 3px 3px 0 #202020;
-  --shadow-hard: 4px 4px 0 #202020;
-  --shadow-hard-lg: 5px 5px 0 #202020;
-  --shadow-hard-pressed: 1px 1px 0 #202020;
+  /* Typography — Space Grotesk Headings + IBM Plex Mono Body/Data */
+  --font-display: "Space Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", "SF Mono", Menlo, Consolas, monospace;
+  --font-sans: "IBM Plex Mono", "SF Mono", Menlo, Consolas, monospace;
+  --font-serif: "Space Grotesk", sans-serif;
 
-  /* Aliases for general shadow tokens */
+  /* Hard Subtle Offset Shadows (ONLY for interactive buttons & featured cards) */
+  --shadow-hard-xs: 2px 2px 0 #1E293B;
+  --shadow-hard-sm: 3px 3px 0 #1E293B;
+  --shadow-hard: 3px 3px 0 #1E293B;
+  --shadow-hard-lg: 4px 4px 0 #1E293B;
+  --shadow-hard-pressed: 1px 1px 0 #1E293B;
+
   --shadow-xs: var(--shadow-hard-xs);
   --shadow-sm: var(--shadow-hard-sm);
   --shadow-md: var(--shadow-hard);
   --shadow-lg: var(--shadow-hard-lg);
 
-  /* Spacing Scale (4px and 8px increments) */
+  /* Spacing Scale */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -74,17 +97,17 @@
   --space-8: 32px;
   --space-10: 40px;
 
-  /* Border Radii */
-  --radius-sm: 6px;
-  --radius-md: 8px;    /* buttons and inputs: 7-10px */
-  --radius-lg: 12px;   /* standard cards: 10-14px */
-  --radius-xl: 14px;   /* large panels: 12-16px */
-  --radius-pill: 9999px;
+  /* Sharp / Barely-Rounded Rectangular Corners (2px) */
+  --radius-sm: 2px;
+  --radius-md: 2px;
+  --radius-lg: 2px;
+  --radius-xl: 2px;
+  --radius-pill: 2px;
 
   /* Controls */
-  --control-height: 42px;
-  --control-height-sm: 36px;
-  --control-height-lg: 46px;
+  --control-height: 44px;
+  --control-height-sm: 38px;
+  --control-height-lg: 48px;
 
   /* Safe Area */
   --safe-bottom: env(safe-area-inset-bottom, 16px);

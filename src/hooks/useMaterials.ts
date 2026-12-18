@@ -1,12 +1,14 @@
 // src/hooks/useMaterials.ts
 //
 // ============================================================
-// PHASE 2 FIX: AI Recognition populates Review Modal ONLY.
-// Materials list contains ONLY confirmed and saved records.
-// No unreviewed AI results are ever auto-added to Materials.
+// PHASE 2 FIX + SUPABASE LIVE SYNC:
+// - AI Recognition populates Review Modal ONLY.
+// - Confirmed records persist in both localStorage (offline resilience)
+//   and Supabase PostgreSQL (purchases, materials, invoices, invoice_items).
+// - Existing local-only records auto-sync up to Supabase once authenticated.
 // ============================================================
 
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { Material, PurchaseRecord } from '@/types';
 import {
   getPurchases,
@@ -15,26 +17,98 @@ import {
   deletePurchase,
   updatePurchase,
 } from '@/services/localDataService';
+import { supabaseService } from '@/services/supabaseClient';
 import { savePhoto, deletePhoto } from '@/services/localPhotoStorage';
+import { preferencesService } from '@/services/preferencesService';
 import { ReviewItemData } from '@/components/MaterialsList/AddMaterialModal';
-import confetti from 'canvas-confetti';
+
+const SYNCED_IDS_STORAGE_KEY = 'pw_materials_synced_ids';
+
+export interface DbSyncStatus {
+  isSyncing: boolean;
+  connected: boolean;
+  configured: boolean;
+  remotePurchasesCount: number;
+  remoteMaterialsCount: number;
+  lastSyncedAt: string | null;
+  lastError: string | null;
+}
+
+function loadSyncedIds(): Set<string> {
+  try {
+    const raw = localStorage.getItem(SYNCED_IDS_STORAGE_KEY);
+    if (raw) return new Set(JSON.parse(raw));
+  } catch {
+    // Ignore
+  }
+  return new Set();
+}
+
+function markIdsSynced(ids: string[]): void {
+  if (ids.length === 0) return;
+  try {
+    const set = loadSyncedIds();
+    ids.forEach((id) => set.add(id));
+    localStorage.setItem(SYNCED_IDS_STORAGE_KEY, JSON.stringify(Array.from(set)));
+  } catch {
+    // Ignore
+  }
+}
+
+function removeSyncedId(id: string): void {
+  try {
+    const set = loadSyncedIds();
+    if (set.delete(id)) {
+      localStorage.setItem(SYNCED_IDS_STORAGE_KEY, JSON.stringify(Array.from(set)));
+    }
+  } catch {
+    // Ignore
+  }
+}
 
 const mapPurchaseToMaterial = (p: PurchaseRecord): Material => ({
   id: p.id,
   sku: p.sku || `PUR-${p.id.slice(-6)}`,
-  item: { value: p.item, confidence: 'high', confidenceScore: p.confidenceAverage || 1.0, source: p.aiRecognized ? 'ai' : 'manual' },
+  item: {
+    value: p.item,
+    confidence: 'high',
+    confidenceScore: p.confidenceAverage || 1.0,
+    source: p.aiRecognized ? 'ai' : 'manual',
+  },
   vendor: { value: p.vendor, confidence: 'high', confidenceScore: 1.0, source: 'manual' },
   price: { value: p.unitPrice, confidence: 'high', confidenceScore: 1.0, source: 'manual' },
   company: { value: p.company || '', confidence: 'high', confidenceScore: 1.0, source: 'manual' },
-  quantity: { value: { value: p.quantity, unit: p.unit }, confidence: 'high', confidenceScore: 1.0, source: 'manual' },
-  gst: { rate: p.gstRate, isGSTInvoice: p.isGSTInvoice, confidence: 'high', confidenceScore: 1.0, source: 'manual' },
+  project: p.project || preferencesService.getRecordProject(p.id) || undefined,
+  quantity: {
+    value: { value: p.quantity, unit: p.unit },
+    confidence: 'high',
+    confidenceScore: 1.0,
+    source: 'manual',
+  },
+  gst: {
+    rate: p.gstRate,
+    isGSTInvoice: p.isGSTInvoice,
+    confidence: 'high',
+    confidenceScore: 1.0,
+    source: 'manual',
+  },
+  invoiceNumber: p.invoiceNumber,
   photoUrl: p.photoUrl,
   createdAt: p.createdAt || p.date,
   updatedAt: p.createdAt || p.date,
   status: 'saved',
 });
 
-export const useMaterials = (onPurchaseAdded?: (record: PurchaseRecord) => void) => {
+export interface UseMaterialsOptions {
+  onPurchaseAdded?: (record: PurchaseRecord) => void;
+  onRecordsSynced?: (records: PurchaseRecord[]) => void;
+  canSyncCloud?: boolean;
+  syncIdentityKey?: string;
+}
+
+export const useMaterials = (options?: UseMaterialsOptions) => {
+  const { onPurchaseAdded, onRecordsSynced, canSyncCloud = true, syncIdentityKey = 'anon' } = options || {};
+
   // Clear any legacy unconfirmed drafts from localStorage so they never contaminate the Materials list
   useEffect(() => {
     try {
@@ -44,17 +118,129 @@ export const useMaterials = (onPurchaseAdded?: (record: PurchaseRecord) => void)
     }
   }, []);
 
-  // Saved materials: loaded once on mount from local storage
   const [savedMaterials, setSavedMaterials] = useState<Material[]>(() =>
     getPurchases().map(mapPurchaseToMaterial)
   );
+  const [isLoading, setIsLoading] = useState(false);
+  const [dbSyncStatus, setDbSyncStatus] = useState<DbSyncStatus>({
+    isSyncing: false,
+    connected: false,
+    configured: Boolean(supabaseService.getClient()),
+    remotePurchasesCount: 0,
+    remoteMaterialsCount: 0,
+    lastSyncedAt: null,
+    lastError: null,
+  });
 
-  const [isLoading] = useState(false);
+  const syncInFlightRef = useRef(false);
 
-  // Reload saved materials from localStorage (used after save/delete/update)
   const refreshSavedMaterials = useCallback(() => {
-    setSavedMaterials(getPurchases().map(mapPurchaseToMaterial));
-  }, []);
+    const records = getPurchases();
+    setSavedMaterials(records.map(mapPurchaseToMaterial));
+    onRecordsSynced?.(records);
+  }, [onRecordsSynced]);
+
+  // ---------------------------------------------------------------------------
+  // Bidirectional Sync between local cache & Supabase PostgreSQL
+  // ---------------------------------------------------------------------------
+  const syncWithSupabase = useCallback(
+    async (forcePushAllLocal = false): Promise<{ syncedCount: number; error?: string }> => {
+      if (syncInFlightRef.current) return { syncedCount: 0 };
+
+      const client = supabaseService.getClient();
+      if (!client) {
+        setDbSyncStatus((prev) => ({
+          ...prev,
+          configured: false,
+          connected: false,
+          isSyncing: false,
+        }));
+        return { syncedCount: 0 };
+      }
+
+      syncInFlightRef.current = true;
+      setDbSyncStatus((prev) => ({ ...prev, isSyncing: true, configured: true, lastError: null }));
+
+      try {
+        const localRecords = getPurchases();
+        const syncedIds = loadSyncedIds();
+
+        // 1. Push any local records not yet confirmed synced (or all local records if forced)
+        const recordsToPush = forcePushAllLocal
+          ? localRecords
+          : localRecords.filter((rec) => !syncedIds.has(rec.id));
+
+        let syncedCount = 0;
+        let syncError: string | undefined;
+
+        if (recordsToPush.length > 0) {
+          const pushResult = await supabaseService.syncLocalRecordsToSupabase(recordsToPush);
+          syncedCount = pushResult.syncedCount;
+          if (pushResult.error) {
+            syncError = pushResult.error;
+          }
+        }
+
+        // 2. Fetch authoritative remote records, live stats & synced preferences/projects
+        const [remoteRecords, stats, prefSync] = await Promise.all([
+          supabaseService.getRemotePurchasesOnly(),
+          supabaseService.getDatabaseStats(),
+          preferencesService.pullFromSupabase(),
+        ]);
+
+        let finalError = syncError || stats.error || null;
+        const projectMap = prefSync.prefs.recordProjects || {};
+
+        if (remoteRecords !== null) {
+          const remoteIds = new Set(remoteRecords.map((r) => r.id));
+          markIdsSynced(remoteRecords.map((r) => r.id));
+
+          // Preserve unsynced local records (e.g., if RLS blocked insert) so no user data is lost
+          const unsyncedLocal = localRecords.filter((r) => !remoteIds.has(r.id) && !syncedIds.has(r.id));
+          const merged = [...unsyncedLocal, ...remoteRecords].map((rec) => ({
+            ...rec,
+            project: rec.project || projectMap[rec.id] || undefined,
+          }));
+          merged.sort((a, b) => (b.createdAt || b.date || '').localeCompare(a.createdAt || a.date || ''));
+
+          supabaseService.savePurchasesLocally(merged);
+          setSavedMaterials(merged.map(mapPurchaseToMaterial));
+          onRecordsSynced?.(merged);
+        }
+
+        setDbSyncStatus({
+          isSyncing: false,
+          configured: stats.configured,
+          connected: stats.connected,
+          remotePurchasesCount: stats.purchasesCount,
+          remoteMaterialsCount: stats.materialsCount,
+          lastSyncedAt: new Date().toISOString(),
+          lastError: finalError,
+        });
+
+        return { syncedCount, error: finalError || undefined };
+      } catch (err: any) {
+        const message = err?.message || 'Database synchronization failed.';
+        setDbSyncStatus((prev) => ({
+          ...prev,
+          isSyncing: false,
+          connected: false,
+          lastError: message,
+        }));
+        return { syncedCount: 0, error: message };
+      } finally {
+        syncInFlightRef.current = false;
+        setIsLoading(false);
+      }
+    },
+    [onRecordsSynced]
+  );
+
+  // Run initial cloud sync once auth/approval is ready
+  useEffect(() => {
+    if (!canSyncCloud) return;
+    void syncWithSupabase(false);
+  }, [canSyncCloud, syncIdentityKey, syncWithSupabase]);
 
   // ---------------------------------------------------------------------------
   // Confirm and save items from the Review Form (Single or Multi-item)
@@ -62,11 +248,14 @@ export const useMaterials = (onPurchaseAdded?: (record: PurchaseRecord) => void)
   const confirmMaterials = useCallback(
     async (itemsData: ReviewItemData[]) => {
       const addedRecords: PurchaseRecord[] = [];
+      let dbErrorMessage: string | null = null;
 
       // Save photo to IndexedDB once if it's a data URL
       let persistentPhotoRef: string | undefined = undefined;
+      let rawPhotoDataUrl: string | undefined = undefined;
       const photoItem = itemsData.find((it) => it.photoUrl && it.photoUrl.startsWith('data:'));
       if (photoItem && photoItem.photoUrl) {
+        rawPhotoDataUrl = photoItem.photoUrl;
         const photoId = `photo_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
         try {
           persistentPhotoRef = await savePhoto(photoId, photoItem.photoUrl);
@@ -95,6 +284,7 @@ export const useMaterials = (onPurchaseAdded?: (record: PurchaseRecord) => void)
           name: itemData.item,
           vendor: itemData.vendor || '',
           company: itemData.company || '',
+          project: itemData.project?.trim() || undefined,
           price: numericPrice,
           quantity: numericQty,
           unit: itemData.qtyUnit || "no's",
@@ -107,22 +297,60 @@ export const useMaterials = (onPurchaseAdded?: (record: PurchaseRecord) => void)
           confidenceAverage: itemData.confidenceScore ?? 0.95,
         });
 
-        if (!res.success) {
+        if (!res.success || !res.data) {
           return { success: false, error: res.error || 'Failed to save material.' };
         }
-        addedRecords.push(res.data!);
-        onPurchaseAdded?.(res.data!);
+
+        const savedRec = res.data;
+        if (savedRec.project) {
+          void preferencesService.setRecordProject(savedRec.id, savedRec.project);
+        }
+        addedRecords.push(savedRec);
+        onPurchaseAdded?.(savedRec);
+
+        // Push immediately to Supabase PostgreSQL
+        if (supabaseService.getClient()) {
+          const matSource: Material = {
+            ...mapPurchaseToMaterial(savedRec),
+            photoUrl: rawPhotoDataUrl || effectivePhoto,
+            invoiceNumber: itemData.invoiceNumber,
+          };
+          const dbRes = await supabaseService.addPurchase(savedRec, matSource);
+          if (dbRes.success) {
+            markIdsSynced([savedRec.id]);
+            if (dbRes.storagePath && !savedRec.photoUrl?.startsWith('idb://')) {
+              savedRec.photoUrl = dbRes.storagePath;
+              updatePurchase(savedRec.id, { photoUrl: dbRes.storagePath });
+            }
+          } else if (dbRes.error) {
+            dbErrorMessage = dbRes.error;
+          }
+        }
       }
 
       refreshSavedMaterials();
-
-      try {
-        confetti({ particleCount: 50, spread: 60, origin: { y: 0.7 } });
-      } catch {
-        // Ignore
+      if (supabaseService.getClient()) {
+        const stats = await supabaseService.getDatabaseStats();
+        setDbSyncStatus((prev) => ({
+          ...prev,
+          configured: stats.configured,
+          connected: stats.connected,
+          remotePurchasesCount: stats.purchasesCount,
+          remoteMaterialsCount: stats.materialsCount,
+          lastSyncedAt: new Date().toISOString(),
+          lastError: dbErrorMessage || stats.error || null,
+        }));
       }
 
-      return { success: true, count: addedRecords.length };
+      void import('canvas-confetti')
+        .then((m) => m.default({ particleCount: 40, spread: 55, origin: { y: 0.7 } }))
+        .catch(() => {});
+
+      return {
+        success: true,
+        count: addedRecords.length,
+        dbWarning: dbErrorMessage || undefined,
+      };
     },
     [refreshSavedMaterials, onPurchaseAdded]
   );
@@ -131,9 +359,10 @@ export const useMaterials = (onPurchaseAdded?: (record: PurchaseRecord) => void)
   // Manual material addition (from manual Add Material modal)
   // ---------------------------------------------------------------------------
   const addManualMaterial = useCallback(
-    (itemsData: ReviewItemData[] | ReviewItemData) => {
+    async (itemsData: ReviewItemData[] | ReviewItemData) => {
       const list = Array.isArray(itemsData) ? itemsData : [itemsData];
       const addedRecords: PurchaseRecord[] = [];
+      let dbErrorMessage: string | null = null;
 
       for (const itemData of list) {
         const numericPrice =
@@ -160,22 +389,31 @@ export const useMaterials = (onPurchaseAdded?: (record: PurchaseRecord) => void)
           confidenceAverage: 1.0,
         });
 
-        if (!res.success) {
+        if (!res.success || !res.data) {
           return { success: false, error: res.error || 'Failed to save material.' };
         }
-        addedRecords.push(res.data!);
-        onPurchaseAdded?.(res.data!);
+
+        const savedRec = res.data;
+        addedRecords.push(savedRec);
+        onPurchaseAdded?.(savedRec);
+
+        if (supabaseService.getClient()) {
+          const dbRes = await supabaseService.addPurchase(savedRec);
+          if (dbRes.success) {
+            markIdsSynced([savedRec.id]);
+          } else if (dbRes.error) {
+            dbErrorMessage = dbRes.error;
+          }
+        }
       }
 
       refreshSavedMaterials();
 
-      try {
-        confetti({ particleCount: 50, spread: 60, origin: { y: 0.7 } });
-      } catch {
-        // Ignore
-      }
+      void import('canvas-confetti')
+        .then((m) => m.default({ particleCount: 40, spread: 55, origin: { y: 0.7 } }))
+        .catch(() => {});
 
-      return { success: true };
+      return { success: true, dbWarning: dbErrorMessage || undefined };
     },
     [refreshSavedMaterials, onPurchaseAdded]
   );
@@ -184,7 +422,10 @@ export const useMaterials = (onPurchaseAdded?: (record: PurchaseRecord) => void)
   // Inline field editing for saved cards
   // ---------------------------------------------------------------------------
   const updateMaterialField = useCallback(
-    (id: string, field: 'item' | 'vendor' | 'price' | 'company' | 'quantity' | 'gst' | 'sku', newValue: any) => {
+    (id: string, field: 'item' | 'vendor' | 'price' | 'company' | 'project' | 'quantity' | 'gst' | 'sku', newValue: any) => {
+      const existing = getPurchases().find((p) => p.id === id);
+      if (!existing) return;
+
       const updates: Partial<PurchaseRecord> = {};
 
       if (field === 'item') {
@@ -196,6 +437,9 @@ export const useMaterials = (onPurchaseAdded?: (record: PurchaseRecord) => void)
         updates.unitPrice = pVal;
       } else if (field === 'company') {
         updates.company = newValue || 'PW';
+      } else if (field === 'project') {
+        updates.project = (newValue || '').trim() || undefined;
+        void preferencesService.setRecordProject(id, updates.project || '');
       } else if (field === 'quantity') {
         const qVal =
           newValue?.value === '' || newValue?.value === null || isNaN(Number(newValue?.value))
@@ -210,16 +454,34 @@ export const useMaterials = (onPurchaseAdded?: (record: PurchaseRecord) => void)
             : Number(newValue.rate);
         updates.gstRate = gVal;
         updates.isGSTInvoice = Boolean(newValue?.isGSTInvoice);
+      } else if (field === 'sku') {
+        updates.sku = newValue || existing.sku;
       }
 
-      updatePurchase(id, updates);
+      const mergedRecord: PurchaseRecord = { ...existing, ...updates };
+      const subTotal = (Number(mergedRecord.unitPrice) || 0) * (Number(mergedRecord.quantity) || 0);
+      const effectiveGstRate = mergedRecord.isGSTInvoice ? (Number(mergedRecord.gstRate) || 0) : 0;
+      const gstAmount = (subTotal * effectiveGstRate) / 100;
+      mergedRecord.totalPrice = subTotal;
+      mergedRecord.gstAmount = gstAmount;
+      mergedRecord.netAmount = subTotal + gstAmount;
+
+      updatePurchase(id, mergedRecord);
       refreshSavedMaterials();
+
+      if (supabaseService.getClient()) {
+        void supabaseService.updatePurchase(id, mergedRecord).then((res) => {
+          if (!res.success && res.error) {
+            setDbSyncStatus((prev) => ({ ...prev, lastError: res.error || null }));
+          }
+        });
+      }
     },
     [refreshSavedMaterials]
   );
 
   // ---------------------------------------------------------------------------
-  // Delete saved record (with safe photo cleanup)
+  // Delete saved record (with safe photo cleanup + Supabase delete)
   // ---------------------------------------------------------------------------
   const deleteMaterial = useCallback(
     async (id: string) => {
@@ -235,8 +497,24 @@ export const useMaterials = (onPurchaseAdded?: (record: PurchaseRecord) => void)
           }
         }
       }
+
       deletePurchase(id);
+      removeSyncedId(id);
       refreshSavedMaterials();
+
+      if (supabaseService.getClient()) {
+        const delRes = await supabaseService.deletePurchase(id, target?.sku);
+        const stats = await supabaseService.getDatabaseStats();
+        setDbSyncStatus((prev) => ({
+          ...prev,
+          configured: stats.configured,
+          connected: stats.connected,
+          remotePurchasesCount: stats.purchasesCount,
+          remoteMaterialsCount: stats.materialsCount,
+          lastSyncedAt: new Date().toISOString(),
+          lastError: delRes.error || stats.error || null,
+        }));
+      }
     },
     [refreshSavedMaterials]
   );
@@ -258,6 +536,16 @@ export const useMaterials = (onPurchaseAdded?: (record: PurchaseRecord) => void)
       addPurchase(clone);
       refreshSavedMaterials();
       onPurchaseAdded?.(clone);
+
+      if (supabaseService.getClient()) {
+        void supabaseService.addPurchase(clone).then((res) => {
+          if (res.success) {
+            markIdsSynced([clone.id]);
+          } else if (res.error) {
+            setDbSyncStatus((prev) => ({ ...prev, lastError: res.error || null }));
+          }
+        });
+      }
     },
     [refreshSavedMaterials, onPurchaseAdded]
   );
@@ -267,6 +555,8 @@ export const useMaterials = (onPurchaseAdded?: (record: PurchaseRecord) => void)
     savedMaterials,
     draftMaterials: [] as Material[], // Always empty; drafts only live in active review modal
     isLoading,
+    dbSyncStatus,
+    syncNow: () => syncWithSupabase(true),
     refreshSavedMaterials,
     confirmMaterials,
     addManualMaterial,

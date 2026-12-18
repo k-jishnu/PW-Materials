@@ -1,5 +1,5 @@
 // src/components/MaterialsList/AddMaterialModal.tsx
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   X,
   Plus,
@@ -7,7 +7,12 @@ import {
   Check,
   ChevronDown,
   AlertCircle,
+  AlertTriangle,
+  Building2,
+  FolderKanban,
 } from 'lucide-react';
+import { PurchaseRecord } from '@/types';
+import { preferencesService } from '@/services/preferencesService';
 import { PhotoThumbnail } from './PhotoThumbnail';
 import { PhotoPreviewModal } from './PhotoPreviewModal';
 
@@ -16,6 +21,7 @@ export interface ReviewItemData {
   vendor: string;
   price: number | '';
   company: string;
+  project?: string;
   qtyValue: number | '';
   qtyUnit: string;
   gstRate: number | '';
@@ -38,6 +44,7 @@ interface AddMaterialModalProps {
   onClose: () => void;
   onAdd: (items: ReviewItemData[]) => Promise<{ success: boolean; error?: string } | void> | { success: boolean; error?: string } | void;
   initialData?: ModalInitialData | null;
+  existingPurchases?: PurchaseRecord[];
 }
 
 const SUPPORTED_UNITS = [
@@ -60,6 +67,7 @@ export const AddMaterialModal: React.FC<AddMaterialModalProps> = ({
   onClose,
   onAdd,
   initialData,
+  existingPurchases = [],
 }) => {
   const isAIMode = initialData?.source === 'ai';
   // For material photos, hide invoice-specific fields
@@ -71,6 +79,7 @@ export const AddMaterialModal: React.FC<AddMaterialModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
+  const [isVendorFocused, setIsVendorFocused] = useState(false);
 
   const itemNameRef = React.useRef<HTMLInputElement>(null);
   const supplierRef = React.useRef<HTMLInputElement>(null);
@@ -84,10 +93,53 @@ export const AddMaterialModal: React.FC<AddMaterialModalProps> = ({
     price?: string;
   }>({});
 
+  // Build deduplicated vendor suggestions from past purchases
+  const vendorStats = useMemo(() => {
+    const map = new Map<
+      string,
+      { name: string; count: number; lastBrand: string; lastGstRate: number; lastIsGst: boolean }
+    >();
+    for (const rec of existingPurchases) {
+      const clean = (rec.vendor || '').trim();
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      const prev = map.get(key);
+      if (prev) {
+        prev.count += 1;
+        if (!prev.lastBrand && rec.company) prev.lastBrand = rec.company;
+      } else {
+        map.set(key, {
+          name: clean,
+          count: 1,
+          lastBrand: rec.company && rec.company !== 'PW' ? rec.company : '',
+          lastGstRate: typeof rec.gstRate === 'number' ? rec.gstRate : 18,
+          lastIsGst: Boolean(rec.isGSTInvoice),
+        });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  }, [existingPurchases]);
+
+  // Known projects from preferences + purchase history
+  const projectOptions = useMemo(() => {
+    const prefs = preferencesService.getPreferences();
+    const set = new Set<string>();
+    prefs.projects.forEach((p) => {
+      if (p.name.trim()) set.add(p.name.trim());
+    });
+    if (prefs.defaultProject?.trim()) set.add(prefs.defaultProject.trim());
+    existingPurchases.forEach((p) => {
+      if (p.project?.trim()) set.add(p.project.trim());
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [existingPurchases, isOpen]);
+
   // Initialize or reset form whenever modal opens or initialData changes
   useEffect(() => {
     if (isOpen) {
+      const prefs = preferencesService.getPreferences();
       setValidationErrors({});
+      setIsVendorFocused(false);
       if (initialData?.items && initialData.items.length > 0) {
         setItems(
           initialData.items.map((it) => ({
@@ -95,9 +147,13 @@ export const AddMaterialModal: React.FC<AddMaterialModalProps> = ({
             vendor: it.vendor || '',
             price: typeof it.price === 'number' && !isNaN(it.price) ? it.price : '',
             company: it.company || '',
+            project: it.project || prefs.defaultProject || '',
             qtyValue: typeof it.qtyValue === 'number' && !isNaN(it.qtyValue) ? it.qtyValue : '',
-            qtyUnit: it.qtyUnit || "no's",
-            gstRate: typeof it.gstRate === 'number' && !isNaN(it.gstRate) ? it.gstRate : 18,
+            qtyUnit: it.qtyUnit || prefs.defaultUnit || "no's",
+            gstRate:
+              typeof it.gstRate === 'number' && !isNaN(it.gstRate)
+                ? it.gstRate
+                : prefs.defaultGSTRate ?? 18,
             isGSTInvoice: it.isGSTInvoice ?? false,
             date: it.date || new Date().toISOString().split('T')[0],
             invoiceNumber: it.invoiceNumber || '',
@@ -113,9 +169,10 @@ export const AddMaterialModal: React.FC<AddMaterialModalProps> = ({
             vendor: '',
             price: '',
             company: '',
+            project: prefs.defaultProject || '',
             qtyValue: '',
-            qtyUnit: "no's",
-            gstRate: 18,
+            qtyUnit: prefs.defaultUnit || "no's",
+            gstRate: prefs.defaultGSTRate ?? 18,
             isGSTInvoice: false,
             date: new Date().toISOString().split('T')[0],
             invoiceNumber: '',
@@ -127,6 +184,42 @@ export const AddMaterialModal: React.FC<AddMaterialModalProps> = ({
       setIsSubmitting(false);
     }
   }, [isOpen, initialData]);
+
+  // Duplicate Invoice & Entry Warning Detection
+  const duplicateMatches = useMemo(() => {
+    if (!isOpen || existingPurchases.length === 0) return [];
+    const active = items[activeIndex];
+    if (!active) return [];
+
+    const invNorm = (active.invoiceNumber || '').trim().toLowerCase();
+    const vendorNorm = (active.vendor || '').trim().toLowerCase();
+    const itemNorm = (active.item || '').trim().toLowerCase();
+    const dateNorm = (active.date || '').split('T')[0];
+
+    const matches: { record: PurchaseRecord; reason: string }[] = [];
+    for (const rec of existingPurchases) {
+      const recInv = (rec.invoiceNumber || '').trim().toLowerCase();
+      const recVendor = (rec.vendor || '').trim().toLowerCase();
+      const recItem = (rec.item || '').trim().toLowerCase();
+      const recDate = (rec.date || rec.createdAt || '').split('T')[0];
+
+      if (invNorm && recInv && invNorm === recInv && (!vendorNorm || !recVendor || vendorNorm === recVendor)) {
+        matches.push({ record: rec, reason: `Matching Invoice #${rec.invoiceNumber}` });
+        continue;
+      }
+
+      if (
+        vendorNorm &&
+        itemNorm &&
+        recVendor === vendorNorm &&
+        recItem === itemNorm &&
+        recDate === dateNorm
+      ) {
+        matches.push({ record: rec, reason: 'Same item, vendor & date already logged' });
+      }
+    }
+    return matches.slice(0, 3);
+  }, [isOpen, items, activeIndex, existingPurchases]);
 
   if (!isOpen) return null;
 
@@ -297,15 +390,15 @@ export const AddMaterialModal: React.FC<AddMaterialModalProps> = ({
     >
       <div
         style={{
-          background: 'var(--bg-surface)',
-          borderRadius: 'var(--radius-lg)',
+          background: '#FFFFFF',
+          borderRadius: '2px',
           width: '100%',
           maxWidth: '560px',
           maxHeight: '92vh',
           display: 'flex',
           flexDirection: 'column',
-          boxShadow: 'var(--shadow-hard-lg)',
-          border: '2.5px solid var(--color-border)',
+          boxShadow: '4px 4px 0 #1E293B',
+          border: '2px solid var(--color-border)',
           boxSizing: 'border-box',
           overflow: 'hidden',
         }}
@@ -318,7 +411,7 @@ export const AddMaterialModal: React.FC<AddMaterialModalProps> = ({
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            background: 'var(--bg-surface-subtle)',
+            background: '#FFFFFF',
             flexShrink: 0,
           }}
         >
@@ -327,19 +420,19 @@ export const AddMaterialModal: React.FC<AddMaterialModalProps> = ({
               style={{
                 width: '34px',
                 height: '34px',
-                borderRadius: 'var(--radius-sm)',
-                background: 'var(--color-logo-bg)',
+                borderRadius: '2px',
+                background: 'var(--accent-lime)',
                 border: '2px solid var(--color-border)',
                 boxShadow: 'var(--shadow-hard-xs)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                color: '#202020',
+                color: '#1E293B',
                 flexShrink: 0,
               }}
             >
-              {/* PW Materials app logo - play/forward mark */}
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#202020" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+              {/* PW Materials app logo */}
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#1E293B" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M16.5 9.4 7.55 4.24a1.78 1.78 0 0 0-2.5 1.55v12.42a1.78 1.78 0 0 0 2.5 1.55L16.5 14.6a1.78 1.78 0 0 0 0-3.2z" />
                 <path d="M21 7v10" />
               </svg>
@@ -349,9 +442,8 @@ export const AddMaterialModal: React.FC<AddMaterialModalProps> = ({
                 style={{
                   margin: 0,
                   fontSize: '18px',
-                  fontWeight: 900,
+                  fontWeight: 700,
                   color: 'var(--text-primary)',
-                  fontFamily: 'var(--font-serif)',
                 }}
               >
                 {isAIMode
@@ -367,10 +459,10 @@ export const AddMaterialModal: React.FC<AddMaterialModalProps> = ({
             type="button"
             onClick={handleClose}
             className="btn-icon"
-            style={{ width: '32px', height: '32px', flexShrink: 0 }}
+            style={{ width: '34px', height: '34px', flexShrink: 0 }}
             aria-label="Close"
           >
-            <X size={16} strokeWidth={2.5} />
+            <X size={16} strokeWidth={2.2} />
           </button>
         </div>
 
@@ -379,7 +471,7 @@ export const AddMaterialModal: React.FC<AddMaterialModalProps> = ({
           <div
             style={{
               padding: '10px 16px',
-              background: 'var(--bg-card)',
+              background: 'var(--accent-lavender-soft)',
               borderBottom: '2px solid var(--color-border)',
               display: 'flex',
               alignItems: 'center',
@@ -388,7 +480,7 @@ export const AddMaterialModal: React.FC<AddMaterialModalProps> = ({
               flexShrink: 0,
             }}
           >
-            <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-primary)', marginRight: '4px', whiteSpace: 'nowrap' }}>
+            <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-primary)', marginRight: '4px', whiteSpace: 'nowrap' }}>
               Line Items:
             </span>
             {items.map((it, idx) => {
@@ -402,11 +494,11 @@ export const AddMaterialModal: React.FC<AddMaterialModalProps> = ({
                     setValidationErrors({});
                   }}
                   style={{
-                    padding: '5px 10px',
-                    borderRadius: 'var(--radius-sm)',
-                    border: '1.5px solid var(--color-border)',
-                    background: isSelected ? 'var(--color-primary-selected)' : 'var(--bg-surface)',
-                    color: '#202020',
+                    padding: '5px 12px',
+                    borderRadius: '2px',
+                    border: '2px solid var(--color-border)',
+                    background: isSelected ? 'var(--accent-lime)' : '#FFFFFF',
+                    color: '#1E293B',
                     fontSize: '12px',
                     fontWeight: 700,
                     cursor: 'pointer',
@@ -443,9 +535,9 @@ export const AddMaterialModal: React.FC<AddMaterialModalProps> = ({
             <div
               style={{
                 padding: '8px 12px',
-                background: 'var(--bg-surface)',
-                border: '1.5px solid var(--color-border)',
-                borderRadius: 'var(--radius-sm)',
+                background: 'var(--bg-surface-subtle)',
+                border: '2px solid var(--color-border)',
+                borderRadius: '2px',
                 boxShadow: 'var(--shadow-hard-xs)',
                 display: 'flex',
                 alignItems: 'center',
@@ -513,9 +605,9 @@ export const AddMaterialModal: React.FC<AddMaterialModalProps> = ({
             )}
           </div>
 
-          {/* 2. Supplier & Brand */}
+          {/* 2. Supplier (with Autocomplete) & Brand */}
           <div className="modal-grid-2col">
-            <div>
+            <div style={{ position: 'relative' }}>
               <label
                 style={{
                   fontSize: '13px',
@@ -532,6 +624,10 @@ export const AddMaterialModal: React.FC<AddMaterialModalProps> = ({
                 type="text"
                 placeholder="e.g. ABC Electricals"
                 value={currentItem.vendor}
+                onFocus={() => setIsVendorFocused(true)}
+                onBlur={() => {
+                  setTimeout(() => setIsVendorFocused(false), 160);
+                }}
                 onChange={(e) => {
                   updateCurrentItem({ vendor: e.target.value });
                   if (validationErrors.vendor) setValidationErrors((prev) => ({ ...prev, vendor: undefined }));
@@ -540,7 +636,86 @@ export const AddMaterialModal: React.FC<AddMaterialModalProps> = ({
                 style={{
                   borderColor: validationErrors.vendor ? '#EF4444' : undefined,
                 }}
+                autoComplete="off"
               />
+              {isVendorFocused && (() => {
+                const q = (currentItem.vendor || '').trim().toLowerCase();
+                const filtered = vendorStats
+                  .filter((v) => (!q || v.name.toLowerCase().includes(q)) && v.name.toLowerCase() !== q)
+                  .slice(0, 6);
+                if (filtered.length === 0) return null;
+                return (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      top: '100%',
+                      left: 0,
+                      right: 0,
+                      marginTop: '4px',
+                      background: '#FFFFFF',
+                      border: '2px solid var(--color-border)',
+                      borderRadius: '2px',
+                      boxShadow: '3px 3px 0 #1E293B',
+                      zIndex: 45,
+                      maxHeight: '190px',
+                      overflowY: 'auto',
+                    }}
+                  >
+                    <div
+                      style={{
+                        padding: '4px 10px',
+                        fontSize: '10px',
+                        fontWeight: 700,
+                        textTransform: 'uppercase',
+                        background: 'var(--accent-lavender-soft)',
+                        borderBottom: '1px solid var(--color-border-subtle)',
+                        color: 'var(--text-primary)',
+                      }}
+                    >
+                      Saved Suppliers
+                    </div>
+                    {filtered.map((vs) => (
+                      <button
+                        key={vs.name}
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          updateCurrentItem({
+                            vendor: vs.name,
+                            company: !currentItem.company.trim() && vs.lastBrand ? vs.lastBrand : currentItem.company,
+                          });
+                          if (validationErrors.vendor) {
+                            setValidationErrors((prev) => ({ ...prev, vendor: undefined }));
+                          }
+                          setIsVendorFocused(false);
+                        }}
+                        style={{
+                          width: '100%',
+                          textAlign: 'left',
+                          padding: '8px 10px',
+                          background: '#FFFFFF',
+                          border: 'none',
+                          borderBottom: '1px solid var(--color-border-subtle)',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '8px',
+                          fontSize: '12px',
+                        }}
+                      >
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 700, color: 'var(--text-primary)' }}>
+                          <Building2 size={12} />
+                          {vs.name}
+                        </span>
+                        <span className="tabular-nums" style={{ fontSize: '10px', color: 'var(--text-secondary)', fontWeight: 600 }}>
+                          {vs.count} {vs.count === 1 ? 'bill' : 'bills'}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                );
+              })()}
               {validationErrors.vendor && (
                 <span style={{ fontSize: '11px', color: '#DC2626', fontWeight: 600, marginTop: '3px', display: 'block' }}>
                   {validationErrors.vendor}
@@ -654,12 +829,12 @@ export const AddMaterialModal: React.FC<AddMaterialModalProps> = ({
                   aria-label="Decrease quantity"
                   title="Decrease quantity by 1"
                   style={{
-                    width: '36px',
+                    width: '38px',
                     height: '40px',
-                    borderRadius: 'var(--radius-sm)',
+                    borderRadius: '2px',
                     border: '2px solid var(--color-border)',
                     boxShadow: 'var(--shadow-hard-xs)',
-                    background: 'var(--bg-surface)',
+                    background: '#FFFFFF',
                     display: 'inline-flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -671,7 +846,7 @@ export const AddMaterialModal: React.FC<AddMaterialModalProps> = ({
                     flexShrink: 0,
                   }}
                 >
-                  <Minus size={15} strokeWidth={2.5} />
+                  <Minus size={15} strokeWidth={2.2} />
                 </button>
 
                 {/* [ quantity ] input */}
@@ -696,8 +871,7 @@ export const AddMaterialModal: React.FC<AddMaterialModalProps> = ({
                     height: '40px',
                     textAlign: 'center',
                     fontWeight: 700,
-                    boxShadow: 'var(--shadow-hard-xs)',
-                    borderRadius: 'var(--radius-sm)',
+                    borderRadius: '2px',
                     flex: 1,
                     minWidth: '44px',
                     padding: '0 4px',
@@ -711,12 +885,12 @@ export const AddMaterialModal: React.FC<AddMaterialModalProps> = ({
                   aria-label="Increase quantity"
                   title="Increase quantity by 1"
                   style={{
-                    width: '36px',
+                    width: '38px',
                     height: '40px',
-                    borderRadius: 'var(--radius-sm)',
+                    borderRadius: '2px',
                     border: '2px solid var(--color-border)',
                     boxShadow: 'var(--shadow-hard-xs)',
-                    background: 'var(--bg-surface)',
+                    background: '#FFFFFF',
                     display: 'inline-flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -724,7 +898,7 @@ export const AddMaterialModal: React.FC<AddMaterialModalProps> = ({
                     flexShrink: 0,
                   }}
                 >
-                  <Plus size={15} strokeWidth={2.5} />
+                  <Plus size={15} strokeWidth={2.2} />
                 </button>
 
                 {/* [ unit dropdown ] */}
@@ -739,14 +913,12 @@ export const AddMaterialModal: React.FC<AddMaterialModalProps> = ({
                       MozAppearance: 'none',
                       height: '40px',
                       padding: '0 26px 0 10px',
-                      borderRadius: 'var(--radius-sm)',
+                      borderRadius: '2px',
                       border: '2px solid var(--color-border)',
-                      boxShadow: 'var(--shadow-hard-xs)',
-                      background: 'var(--bg-surface)',
+                      background: '#FFFFFF',
                       fontSize: '13px',
                       fontWeight: 700,
                       color: 'var(--text-primary)',
-                      fontFamily: 'var(--font-serif)',
                       cursor: 'pointer',
                       outline: 'none',
                       boxSizing: 'border-box',
@@ -780,41 +952,106 @@ export const AddMaterialModal: React.FC<AddMaterialModalProps> = ({
             </div>
           </div>
 
-          {/* Optional Invoice Number for explicit invoice uploads */}
-          {showInvoiceFields && (
+          {/* Optional Invoice Number & Project / Site Tag */}
+          <div className={showInvoiceFields ? 'modal-grid-2col' : undefined}>
+            {showInvoiceFields && (
+              <div>
+                <label
+                  style={{
+                    fontSize: '13px',
+                    fontWeight: 600,
+                    color: 'var(--text-primary)',
+                    display: 'block',
+                    marginBottom: '4px',
+                  }}
+                >
+                  Invoice / Bill Number
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. INV-2026-001"
+                  value={currentItem.invoiceNumber}
+                  onChange={(e) => updateCurrentItem({ invoiceNumber: e.target.value })}
+                  className="input-base"
+                  style={{ height: '40px' }}
+                />
+                {isAIMode && !currentItem.invoiceNumber.trim() && (
+                  <span style={fieldHintStyle}>Not detected / optional</span>
+                )}
+              </div>
+            )}
+
             <div>
               <label
                 style={{
                   fontSize: '13px',
                   fontWeight: 600,
                   color: 'var(--text-primary)',
-                  display: 'block',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
                   marginBottom: '4px',
                 }}
               >
-                Invoice / Bill Number
+                <FolderKanban size={13} />
+                <span>Project / Site (Optional)</span>
               </label>
               <input
                 type="text"
-                placeholder="e.g. INV-2026-001"
-                value={currentItem.invoiceNumber}
-                onChange={(e) => updateCurrentItem({ invoiceNumber: e.target.value })}
+                list="pw-project-suggestions"
+                placeholder="e.g. Tower B, Main Site"
+                value={currentItem.project || ''}
+                onChange={(e) => updateCurrentItem({ project: e.target.value })}
                 className="input-base"
                 style={{ height: '40px' }}
               />
-              {isAIMode && !currentItem.invoiceNumber.trim() && (
-                <span style={fieldHintStyle}>Not detected / optional</span>
+              {projectOptions.length > 0 && (
+                <datalist id="pw-project-suggestions">
+                  {projectOptions.map((proj) => (
+                    <option key={proj} value={proj} />
+                  ))}
+                </datalist>
               )}
+            </div>
+          </div>
+
+          {/* Duplicate Invoice / Entry Warning Banner */}
+          {duplicateMatches.length > 0 && (
+            <div
+              data-testid="duplicate-invoice-warning"
+              style={{
+                background: 'var(--accent-amber)',
+                border: '2px solid var(--color-border)',
+                borderRadius: '2px',
+                padding: '10px 12px',
+                fontSize: '12px',
+                color: 'var(--text-primary)',
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: '8px',
+              }}
+            >
+              <AlertTriangle size={16} strokeWidth={2.3} style={{ flexShrink: 0, marginTop: '2px' }} />
+              <div style={{ flex: 1 }}>
+                <div style={{ fontWeight: 700, textTransform: 'uppercase', fontSize: '11px', marginBottom: '2px' }}>
+                  Possible Duplicate Entry Detected
+                </div>
+                {duplicateMatches.map((m) => (
+                  <div key={m.record.id} style={{ fontSize: '11px', color: 'var(--text-primary)', lineHeight: 1.4 }}>
+                    • {m.reason}: <strong>{m.record.item}</strong> ({m.record.vendor || 'No vendor'} · {m.record.date} · ₹
+                    {Math.round(m.record.netAmount || 0).toLocaleString('en-IN')})
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 
           {/* Integrated GST and Price Summary Panel */}
           <div
             style={{
-              background: 'var(--bg-surface)',
+              background: 'var(--bg-surface-subtle)',
               border: '2px solid var(--color-border)',
-              borderRadius: 'var(--radius-md)',
-              boxShadow: 'var(--shadow-hard-xs)',
+              borderRadius: '2px',
               padding: '14px 16px',
               boxSizing: 'border-box',
               display: 'flex',
@@ -862,7 +1099,7 @@ export const AddMaterialModal: React.FC<AddMaterialModalProps> = ({
                     width: '18px',
                     height: '18px',
                     cursor: 'pointer',
-                    accentColor: '#2563EB',
+                    accentColor: '#1E293B',
                   }}
                 />
                 <span>Apply GST</span>
@@ -889,9 +1126,9 @@ export const AddMaterialModal: React.FC<AddMaterialModalProps> = ({
                     style={{
                       height: '32px',
                       padding: '0 8px',
-                      borderRadius: 'var(--radius-sm)',
-                      border: '1.5px solid var(--color-border)',
-                      background: 'var(--bg-surface)',
+                      borderRadius: '2px',
+                      border: '2px solid var(--color-border)',
+                      background: '#FFFFFF',
                       fontSize: '13px',
                       fontWeight: 700,
                       color: 'var(--text-primary)',
@@ -917,14 +1154,14 @@ export const AddMaterialModal: React.FC<AddMaterialModalProps> = ({
                 justifyContent: 'space-between',
                 gap: '12px',
                 paddingTop: '10px',
-                borderTop: '1.5px solid var(--color-border)',
+                borderTop: '1px solid var(--color-border-subtle)',
               }}
             >
               {/* Subtotal & GST amount breakdown */}
               <div>
                 <div style={{ fontSize: '12px', color: 'var(--text-secondary)', fontWeight: 600 }}>
                   <span>Subtotal: </span>
-                  <span style={{ color: 'var(--text-primary)', fontWeight: 700 }}>
+                  <span className="tabular-nums" style={{ color: 'var(--text-primary)', fontWeight: 700 }}>
                     {hasCalculableTotal ? `₹${formatCurrency(subtotal)}` : '—'}
                   </span>
                 </div>
@@ -938,7 +1175,7 @@ export const AddMaterialModal: React.FC<AddMaterialModalProps> = ({
                     }}
                   >
                     <span>GST ({effectiveGstRate}%): </span>
-                    <span style={{ color: 'var(--text-primary)', fontWeight: 700 }}>
+                    <span className="tabular-nums" style={{ color: 'var(--text-primary)', fontWeight: 700 }}>
                       {hasCalculableTotal ? `+₹${formatCurrency(gstAmount)}` : '—'}
                     </span>
                   </div>
@@ -959,11 +1196,11 @@ export const AddMaterialModal: React.FC<AddMaterialModalProps> = ({
                   {currentItem.isGSTInvoice ? 'Total (incl. GST)' : 'Total'}
                 </div>
                 <div
+                  className="tabular-nums"
                   style={{
                     fontSize: '22px',
-                    fontWeight: 900,
+                    fontWeight: 700,
                     color: 'var(--text-primary)',
-                    fontFamily: 'var(--font-serif)',
                     lineHeight: '1.2',
                     marginTop: '2px',
                   }}
@@ -978,19 +1215,19 @@ export const AddMaterialModal: React.FC<AddMaterialModalProps> = ({
           {errorMessage && (
             <div
               style={{
-                background: '#FEE2E2',
-                border: '2px solid #EF4444',
-                color: '#991B1B',
+                background: 'var(--accent-danger)',
+                border: '2px solid var(--color-border)',
+                color: 'var(--accent-danger-text)',
                 padding: '10px 14px',
-                borderRadius: 'var(--radius-sm)',
+                borderRadius: '2px',
                 fontSize: '13px',
-                fontWeight: 600,
+                fontWeight: 700,
                 display: 'flex',
                 alignItems: 'center',
                 gap: '8px',
               }}
             >
-              <AlertCircle size={16} color="#DC2626" style={{ flexShrink: 0 }} />
+              <AlertCircle size={16} color="#991B1B" style={{ flexShrink: 0 }} />
               <span>{errorMessage}</span>
             </div>
           )}

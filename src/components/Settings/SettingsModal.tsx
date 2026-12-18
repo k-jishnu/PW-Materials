@@ -39,21 +39,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         maxHeight: '90vh',
         boxShadow: 'var(--shadow-hard-lg)',
         overflow: 'hidden',
-        border: '2.5px solid var(--color-border)',
+        border: '1.5px solid var(--color-border)',
         display: 'flex',
         flexDirection: 'column',
       }}>
         {/* Modal Header */}
         <div style={{
           padding: '16px 20px',
-          borderBottom: '2.5px solid var(--color-border)',
+          borderBottom: '1px solid var(--color-border-subtle)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          background: 'var(--bg-card)',
+          background: '#FFFFFF',
         }}>
           <div>
-            <h3 style={{ fontSize: '18px', fontWeight: 900, color: 'var(--text-primary)', fontFamily: 'var(--font-serif)' }}>
+            <h3 style={{ fontSize: '18px', fontWeight: 800, color: 'var(--text-primary)' }}>
               Settings
             </h3>
             <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '2px' }}>
@@ -66,17 +66,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             style={{ width: '34px', height: '34px' }}
             aria-label="Close modal"
           >
-            <X size={16} strokeWidth={2.5} />
+            <X size={16} strokeWidth={2.2} />
           </button>
         </div>
 
-        {/* Modal Body (Reserved for upcoming User Profile section) */}
+        {/* Modal Body */}
         <div style={{ padding: '24px 20px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <div style={{
-            background: 'var(--bg-card)',
+            background: 'var(--bg-page)',
             padding: '24px 20px',
             borderRadius: 'var(--radius-md)',
-            border: '2px solid var(--color-border)',
+            border: '1.5px solid var(--color-border)',
             boxShadow: 'var(--shadow-hard-xs)',
             textAlign: 'center',
             display: 'flex',
@@ -88,17 +88,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               width: '44px',
               height: '44px',
               borderRadius: '50%',
-              backgroundColor: 'var(--color-logo-bg)',
-              border: '2px solid var(--color-border)',
+              backgroundColor: 'var(--tint-butter)',
+              border: '1.5px solid var(--color-border)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              color: '#202020',
+              color: '#1E293B',
             }}>
               <User size={22} strokeWidth={2.2} />
             </div>
             <div>
-              <h4 style={{ fontSize: '16px', fontWeight: 800, color: 'var(--text-primary)', fontFamily: 'var(--font-serif)', margin: '0 0 4px 0' }}>
+              <h4 style={{ fontSize: '16px', fontWeight: 800, color: 'var(--text-primary)', margin: '0 0 4px 0' }}>
                 User Profile
               </h4>
               <p style={{ fontSize: '13px', color: 'var(--text-secondary)', lineHeight: 1.5, maxWidth: '360px', margin: 0 }}>

@@ -317,7 +317,7 @@ async function executeOpenAIVision(imageBase64: string, apiKey: string, modelNam
   return validated;
 }
 
-async function executeGeminiVision(imageBase64: string, apiKey: string, modelName: string = 'gemini-3.5-flash'): Promise<StructuredRecognitionResult> {
+async function executeGeminiVision(imageBase64: string, apiKey: string, modelName: string = 'gemini-3.5-flash-lite'): Promise<StructuredRecognitionResult> {
   if (!apiKey || !apiKey.trim()) {
     throw new AIRecognitionError('GEMINI_API_KEY is not configured on the server.', 422, 'MISSING_API_KEY', false);
   }
@@ -335,11 +335,12 @@ async function executeGeminiVision(imageBase64: string, apiKey: string, modelNam
     }
   }
 
-  let primaryModel = modelName.trim().replace(/^models\//, '') || 'gemini-3.5-flash';
+  const primaryModel = modelName.trim().replace(/^models\//, '') || 'gemini-3.5-flash-lite';
   const modelCandidates = [
     primaryModel,
     'gemini-3.5-flash-lite',
     'gemini-flash-lite-latest',
+    'gemini-4-hydrogen',
   ].filter((m, idx, arr) => arr.indexOf(m) === idx);
 
   const promptText = mimeType === 'application/pdf'
@@ -366,14 +367,16 @@ async function executeGeminiVision(imageBase64: string, apiKey: string, modelNam
   let lastStatus = 500;
   let lastRetryAfter: number | undefined;
 
-  for (const modelToTry of modelCandidates) {
+  for (let i = 0; i < modelCandidates.length; i++) {
+    const modelToTry = modelCandidates[i];
+    const hasNextCandidate = i < modelCandidates.length - 1;
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelToTry}:generateContent?key=${apiKey.trim()}`;
     try {
       response = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(requestBody),
-        signal: AbortSignal.timeout(35000),
+        signal: AbortSignal.timeout(20000),
       });
 
       if (response.ok) break;
@@ -393,21 +396,29 @@ async function executeGeminiVision(imageBase64: string, apiKey: string, modelNam
         throw new AIRecognitionError('Gemini API key is invalid or unauthorized.', 401, 'AUTH_FAILED', false);
       }
       if (response.status === 400) {
+        const lowerErr = errBody.toLowerCase();
+        if (lowerErr.includes('api key not valid') || lowerErr.includes('api_key_invalid')) {
+          throw new AIRecognitionError('Gemini API key is invalid or unauthorized.', 401, 'AUTH_FAILED', false);
+        }
         throw new AIRecognitionError(`Invalid image content for Gemini Vision: ${errBody}`, 400, 'INVALID_INPUT', false);
       }
       if (response.status === 429) {
+        if (hasNextCandidate) continue;
         throw new AIRecognitionError('Gemini API rate limit exceeded.', 429, 'RATE_LIMIT_EXCEEDED', true, lastRetryAfter);
       }
-      if (response.status !== 503 && response.status !== 404) {
+      if (response.status !== 503 && response.status !== 404 && response.status < 500) {
         throw new AIRecognitionError(lastErr, response.status, 'UPSTREAM_ERROR', false);
       }
     } catch (e: any) {
       if (e instanceof AIRecognitionError) throw e;
       lastErr = e.message || String(e);
       if (e.name === 'TimeoutError' || e.name === 'AbortError' || lastErr.includes('timeout')) {
+        lastStatus = 504;
+        if (hasNextCandidate) continue;
         throw new AIRecognitionError('Gemini Vision request timed out.', 504, 'TIMEOUT', true);
       }
       if (!lastErr.includes('503') && !lastErr.includes('404')) {
+        if (hasNextCandidate) continue;
         throw new AIRecognitionError(`Gemini connection error: ${lastErr}`, 503, 'UPSTREAM_UNAVAILABLE', true);
       }
     }
@@ -552,7 +563,7 @@ export default async function handler(req: any, res?: any) {
     }
 
     const geminiKey = (process.env.GEMINI_API_KEY || '').trim();
-    const geminiModel = (process.env.GEMINI_MODEL || 'gemini-3.5-flash').trim();
+    const geminiModel = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim();
 
     const openaiKey = (process.env.OPENAI_API_KEY || '').trim();
     const openaiModel = (process.env.OPENAI_MODEL || 'gpt-4o-mini').trim();

@@ -25,15 +25,8 @@ export const BottomNav: React.FC<BottomNavProps> = ({
         onClick={() => onNavigate('/capture')}
         className={`bottom-nav-item ${currentRoute === '/capture' ? 'active' : ''}`}
         aria-label="Capture"
-        style={{
-          background: currentRoute === '/capture' ? 'var(--color-primary-selected)' : 'transparent',
-          border: currentRoute === '/capture' ? '2px solid var(--color-border)' : '2px solid transparent',
-          borderRadius: 'var(--radius-md)',
-          boxShadow: currentRoute === '/capture' ? 'var(--shadow-hard-xs)' : 'none',
-          padding: '4px 8px',
-        }}
       >
-        <Camera size={19} strokeWidth={currentRoute === '/capture' ? 2.5 : 2} />
+        <Camera size={17} strokeWidth={currentRoute === '/capture' ? 2.4 : 2} />
         <span>Capture</span>
       </button>
 
@@ -43,31 +36,24 @@ export const BottomNav: React.FC<BottomNavProps> = ({
         onClick={() => onNavigate('/materials')}
         className={`bottom-nav-item ${currentRoute === '/materials' ? 'active' : ''}`}
         aria-label="Materials"
-        style={{
-          position: 'relative',
-          background: currentRoute === '/materials' ? 'var(--color-primary-selected)' : 'transparent',
-          border: currentRoute === '/materials' ? '2px solid var(--color-border)' : '2px solid transparent',
-          borderRadius: 'var(--radius-md)',
-          boxShadow: currentRoute === '/materials' ? 'var(--shadow-hard-xs)' : 'none',
-          padding: '4px 8px',
-        }}
       >
-        <Package size={19} strokeWidth={currentRoute === '/materials' ? 2.5 : 2} />
+        <Package size={17} strokeWidth={currentRoute === '/materials' ? 2.4 : 2} />
         <span>Materials</span>
         {draftCount > 0 && (
           <span
+            className="tabular-nums"
             style={{
               position: 'absolute',
-              top: '2px',
+              top: '4px',
               right: '6px',
-              background: 'var(--color-primary)',
+              background: 'var(--accent-pink)',
               border: '1.5px solid var(--color-border)',
-              color: 'var(--color-primary-text)',
-              fontSize: '10px',
-              fontWeight: 900,
-              padding: '1px 5px',
-              borderRadius: '10px',
-              lineHeight: 1,
+              color: 'var(--text-primary)',
+              fontSize: '9px',
+              fontWeight: 700,
+              padding: '0 4px',
+              borderRadius: '2px',
+              lineHeight: 1.2,
             }}
           >
             {draftCount}
@@ -81,15 +67,8 @@ export const BottomNav: React.FC<BottomNavProps> = ({
         onClick={() => onNavigate('/export')}
         className={`bottom-nav-item ${currentRoute === '/export' ? 'active' : ''}`}
         aria-label="Export"
-        style={{
-          background: currentRoute === '/export' ? 'var(--color-primary-selected)' : 'transparent',
-          border: currentRoute === '/export' ? '2px solid var(--color-border)' : '2px solid transparent',
-          borderRadius: 'var(--radius-md)',
-          boxShadow: currentRoute === '/export' ? 'var(--shadow-hard-xs)' : 'none',
-          padding: '4px 8px',
-        }}
       >
-        <DownloadCloud size={19} strokeWidth={currentRoute === '/export' ? 2.5 : 2} />
+        <DownloadCloud size={17} strokeWidth={currentRoute === '/export' ? 2.4 : 2} />
         <span>Export</span>
       </button>
 
@@ -99,15 +78,8 @@ export const BottomNav: React.FC<BottomNavProps> = ({
         onClick={() => onNavigate('/settings')}
         className={`bottom-nav-item ${currentRoute === '/settings' ? 'active' : ''}`}
         aria-label="Settings"
-        style={{
-          background: currentRoute === '/settings' ? 'var(--color-primary-selected)' : 'transparent',
-          border: currentRoute === '/settings' ? '2px solid var(--color-border)' : '2px solid transparent',
-          borderRadius: 'var(--radius-md)',
-          boxShadow: currentRoute === '/settings' ? 'var(--shadow-hard-xs)' : 'none',
-          padding: '4px 8px',
-        }}
       >
-        <Settings size={19} strokeWidth={currentRoute === '/settings' ? 2.5 : 2} />
+        <Settings size={17} strokeWidth={currentRoute === '/settings' ? 2.4 : 2} />
         <span>Settings</span>
       </button>
 
@@ -116,17 +88,10 @@ export const BottomNav: React.FC<BottomNavProps> = ({
         <button
           type="button"
           onClick={() => onNavigate('/admin/users')}
-          className={`bottom-nav-item ${currentRoute === '/admin/users' ? 'active' : ''}`}
+          className={`bottom-nav-item ${currentRoute === '/admin/users' ? 'active-admin' : ''}`}
           aria-label="Users"
-          style={{
-            background: currentRoute === '/admin/users' ? '#FEF3C7' : 'transparent',
-            border: currentRoute === '/admin/users' ? '2px solid var(--color-border)' : '2px solid transparent',
-            borderRadius: 'var(--radius-md)',
-            boxShadow: currentRoute === '/admin/users' ? 'var(--shadow-hard-xs)' : 'none',
-            padding: '4px 8px',
-          }}
         >
-          <Users size={19} strokeWidth={currentRoute === '/admin/users' ? 2.5 : 2} color="#D97706" />
+          <Users size={17} strokeWidth={currentRoute === '/admin/users' ? 2.4 : 2} />
           <span>Users</span>
         </button>
       )}

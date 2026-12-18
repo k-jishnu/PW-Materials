@@ -2,8 +2,9 @@
 import React, { useState } from 'react';
 import { Material } from '@/types';
 import { ConfidenceBadge } from './ConfidenceBadge';
-import { Edit3, Copy, Trash2, ArrowRight, Eye, Check } from 'lucide-react';
+import { Edit3, Copy, Trash2, Eye, Check } from 'lucide-react';
 import { PhotoThumbnail } from './PhotoThumbnail';
+import { useToast } from '@/components/Toast/ToastContext';
 
 interface MaterialCardProps {
   material: Material;
@@ -12,21 +13,24 @@ interface MaterialCardProps {
   onDuplicate: (id: string) => void;
   onUpdateField: (id: string, field: any, value: any) => void;
   onViewPhoto?: (material: Material) => void;
+  isReadOnlyViewer?: boolean;
 }
 
 export const MaterialCard: React.FC<MaterialCardProps> = ({
   material,
-  onCommit,
   onDelete,
   onDuplicate,
   onUpdateField,
   onViewPhoto,
+  isReadOnlyViewer = false,
 }) => {
+  const { showToast } = useToast();
   const [isEditing, setIsEditing] = useState(false);
   const [editItem, setEditItem] = useState(material.item.value);
   const [editPrice, setEditPrice] = useState<number | ''>(material.price.value !== null ? material.price.value : '');
   const [editVendor, setEditVendor] = useState(material.vendor.value ?? '');
   const [editCompany, setEditCompany] = useState(material.company.value || 'PW');
+  const [editProject, setEditProject] = useState(material.project || '');
   const [editQty, setEditQty] = useState<number | ''>(material.quantity.value.value !== null ? material.quantity.value.value : '');
   const [editUnit, setEditUnit] = useState(material.quantity.value.unit || 'Nos');
   const [editGstRate, setEditGstRate] = useState<number | ''>(material.gst.rate !== null ? material.gst.rate : '');
@@ -37,6 +41,7 @@ export const MaterialCard: React.FC<MaterialCardProps> = ({
     onUpdateField(material.id, 'price', editPrice === '' ? null : Number(editPrice));
     onUpdateField(material.id, 'vendor', editVendor.trim());
     onUpdateField(material.id, 'company', editCompany.trim() || 'PW');
+    onUpdateField(material.id, 'project', editProject.trim());
     onUpdateField(material.id, 'quantity', {
       value: editQty === '' ? null : Number(editQty),
       unit: editUnit,
@@ -46,6 +51,7 @@ export const MaterialCard: React.FC<MaterialCardProps> = ({
       isGSTInvoice: editIsGst,
     });
     setIsEditing(false);
+    showToast('Material updated successfully.', 'success');
   };
 
   const hasPrice = material.price.value !== null;
@@ -61,32 +67,32 @@ export const MaterialCard: React.FC<MaterialCardProps> = ({
 
   return (
     <div
-      className="card"
       style={{
         display: 'flex',
         flexDirection: 'column',
         gap: '12px',
         position: 'relative',
-        borderRadius: 'var(--radius-lg)',
-        border: '2.5px solid var(--color-border)',
+        borderRadius: '2px',
+        border: '2px solid var(--color-border)',
         padding: '16px',
-        background: 'var(--bg-card)',
-        boxShadow: 'var(--shadow-hard)',
+        background: '#FFFFFF',
       }}
     >
       {/* Top Bar: SKU + AI Confidence + Photo thumbnail */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <span className="mono" style={{
-            fontSize: '11px',
-            fontWeight: 700,
-            padding: '2px 8px',
-            background: 'var(--color-yellow)',
-            borderRadius: 'var(--radius-sm)',
-            color: '#202020',
-            border: '1.5px solid var(--color-border)',
-            boxShadow: '1.5px 1.5px 0 var(--color-border)',
-          }}>
+          <span
+            className="mono"
+            style={{
+              fontSize: '11px',
+              fontWeight: 700,
+              padding: '2px 8px',
+              background: 'var(--accent-lime)',
+              borderRadius: '2px',
+              color: '#1E293B',
+              border: '2px solid var(--color-border)',
+            }}
+          >
             {material.sku}
           </span>
           {material.item.source === 'ai' && (
@@ -106,33 +112,38 @@ export const MaterialCard: React.FC<MaterialCardProps> = ({
       </div>
 
       {isEditing ? (
-        /* Inline Edit Form */
         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
           <div>
-            <label style={{ fontSize: '11px', fontWeight: 600, color: '#64748B' }}>Item Description</label>
+            <label style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
+              Item Description
+            </label>
             <input
               type="text"
               value={editItem}
               onChange={(e) => setEditItem(e.target.value)}
               className="input-base"
-              style={{ height: '40px', fontSize: '14px' }}
+              style={{ height: '40px', fontSize: '13px' }}
             />
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
             <div>
-              <label style={{ fontSize: '11px', fontWeight: 600, color: '#64748B' }}>Unit Rate (₹)</label>
+              <label style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
+                Unit Rate (₹)
+              </label>
               <input
                 type="number"
                 value={editPrice}
                 onChange={(e) => setEditPrice(e.target.value === '' ? '' : Number(e.target.value))}
                 placeholder="Enter unit rate"
                 className="input-base"
-                style={{ height: '40px', fontSize: '14px' }}
+                style={{ height: '40px', fontSize: '13px' }}
               />
             </div>
             <div>
-              <label style={{ fontSize: '11px', fontWeight: 600, color: '#64748B' }}>Quantity &amp; Unit</label>
+              <label style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
+                Quantity &amp; Unit
+              </label>
               <div style={{ display: 'flex', gap: '4px' }}>
                 <input
                   type="number"
@@ -140,14 +151,14 @@ export const MaterialCard: React.FC<MaterialCardProps> = ({
                   onChange={(e) => setEditQty(e.target.value === '' ? '' : Number(e.target.value))}
                   placeholder="Qty"
                   className="input-base"
-                  style={{ height: '40px', fontSize: '14px', flex: 1 }}
+                  style={{ height: '40px', fontSize: '13px', flex: 1 }}
                 />
                 <input
                   type="text"
                   value={editUnit}
                   onChange={(e) => setEditUnit(e.target.value)}
                   className="input-base"
-                  style={{ height: '40px', fontSize: '14px', width: '60px' }}
+                  style={{ height: '40px', fontSize: '13px', width: '60px' }}
                 />
               </div>
             </div>
@@ -155,27 +166,45 @@ export const MaterialCard: React.FC<MaterialCardProps> = ({
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
             <div>
-              <label style={{ fontSize: '11px', fontWeight: 600, color: '#64748B' }}>Vendor / Brand</label>
+              <label style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
+                Vendor / Brand
+              </label>
               <input
                 type="text"
                 value={editVendor}
                 onChange={(e) => setEditVendor(e.target.value)}
                 placeholder="Manufacturer / Brand"
                 className="input-base"
-                style={{ height: '40px', fontSize: '14px' }}
+                style={{ height: '40px', fontSize: '13px' }}
               />
             </div>
             <div>
-              <label style={{ fontSize: '11px', fontWeight: 600, color: '#64748B' }}>Company Reference</label>
+              <label style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
+                Company Ref
+              </label>
               <input
                 type="text"
                 value={editCompany}
                 onChange={(e) => setEditCompany(e.target.value)}
                 placeholder="PW"
                 className="input-base"
-                style={{ height: '40px', fontSize: '14px' }}
+                style={{ height: '40px', fontSize: '13px' }}
               />
             </div>
+          </div>
+
+          <div>
+            <label style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
+              Project / Site (Optional)
+            </label>
+            <input
+              type="text"
+              value={editProject}
+              onChange={(e) => setEditProject(e.target.value)}
+              placeholder="e.g. Tower B Electrical"
+              className="input-base"
+              style={{ height: '40px', fontSize: '13px' }}
+            />
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
@@ -185,27 +214,27 @@ export const MaterialCard: React.FC<MaterialCardProps> = ({
                 id={`gst-toggle-${material.id}`}
                 checked={editIsGst}
                 onChange={(e) => setEditIsGst(e.target.checked)}
-                style={{ width: '16px', height: '16px', cursor: 'pointer' }}
+                style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#1E293B' }}
               />
-              <label htmlFor={`gst-toggle-${material.id}`} style={{ fontSize: '12px', fontWeight: 600, color: '#334155' }}>
+              <label htmlFor={`gst-toggle-${material.id}`} style={{ fontSize: '12px', fontWeight: 700 }}>
                 GST Invoice
               </label>
             </div>
             {editIsGst && (
               <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                <label style={{ fontSize: '11px', color: '#64748B' }}>Rate (%):</label>
+                <label style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>Rate (%):</label>
                 <input
                   type="number"
                   value={editGstRate}
                   onChange={(e) => setEditGstRate(e.target.value === '' ? '' : Number(e.target.value))}
-                  placeholder="e.g. 18"
+                  placeholder="18"
                   style={{
-                    width: '75px',
+                    width: '72px',
                     padding: '6px 8px',
-                    borderRadius: '8px',
-                    border: '1px solid #CBD5E1',
+                    borderRadius: '2px',
+                    border: '2px solid var(--color-border)',
                     fontSize: '12px',
-                    fontWeight: 600,
+                    fontWeight: 700,
                   }}
                 />
               </div>
@@ -216,101 +245,115 @@ export const MaterialCard: React.FC<MaterialCardProps> = ({
             <button
               onClick={() => setIsEditing(false)}
               className="btn btn-secondary"
-              style={{ flex: 1, height: '38px', fontSize: '13px' }}
+              style={{ flex: 1, height: '38px', fontSize: '12px' }}
             >
               Cancel
             </button>
             <button
               onClick={handleSaveEdit}
               className="btn btn-primary"
-              style={{ flex: 1, height: '38px', fontSize: '13px' }}
+              style={{ flex: 1, height: '38px', fontSize: '12px' }}
             >
               <Check size={14} />
-              Save Changes
+              Save
             </button>
           </div>
         </div>
       ) : (
-        /* Regular Card Presentation */
         <>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
-            <h4 style={{ fontSize: '17px', fontWeight: 700, color: 'var(--text-primary)', fontFamily: 'var(--font-serif)', flex: 1 }}>
+            <h4 style={{ fontSize: '15px', fontWeight: 700, color: 'var(--text-primary)', flex: 1, margin: 0 }}>
               {material.item.value}
             </h4>
             <div style={{ textAlign: 'right' }}>
-              <div style={{ fontSize: '18px', fontWeight: 900, color: '#202020', fontFamily: 'var(--font-serif)', whiteSpace: 'nowrap' }}>
+              <div className="font-display tabular-nums" style={{ fontSize: '18px', fontWeight: 700, color: '#1E293B', whiteSpace: 'nowrap' }}>
                 {hasPrice && hasQty ? `₹${netTotal.toLocaleString('en-IN')}` : '₹--'}
               </div>
-              <div style={{ fontSize: '11px', color: 'var(--text-secondary)', fontWeight: 600 }}>
-                {hasPrice ? `Rate: ₹${material.price.value!.toLocaleString('en-IN')}` : 'Rate: [Empty - Enter Rate]'}
+              <div className="tabular-nums" style={{ fontSize: '11px', color: 'var(--text-secondary)', fontWeight: 600 }}>
+                {hasPrice ? `Rate: ₹${material.price.value!.toLocaleString('en-IN')}` : 'Rate: —'}
               </div>
             </div>
           </div>
 
-          {/* Key-Value Details */}
-          <div style={{
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '6px',
-            paddingTop: '8px',
-            borderTop: '1.5px solid var(--color-border)',
-            fontSize: '13px',
-          }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: 'var(--text-secondary)', fontWeight: 700 }}>Vendor:</span>
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '6px',
+              paddingTop: '8px',
+              borderTop: '2px solid var(--color-border-subtle)',
+              fontSize: '12px',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+              <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>Vendor:</span>
               <span style={{ color: hasVendor ? 'var(--text-primary)' : '#94A3B8', fontWeight: 700 }}>
-                {hasVendor ? material.vendor.value : '[Empty - Enter Vendor]'}
+                {hasVendor ? material.vendor.value : '—'}
               </span>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: 'var(--text-secondary)', fontWeight: 700 }}>Quantity:</span>
-              <span style={{ color: hasQty ? 'var(--text-primary)' : '#94A3B8', fontWeight: 700 }}>
-                {hasQty ? `${material.quantity.value.value} ${material.quantity.value.unit}` : '[Empty - Enter Qty]'}
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+              <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>Quantity:</span>
+              <span className="tabular-nums" style={{ color: hasQty ? 'var(--text-primary)' : '#94A3B8', fontWeight: 700 }}>
+                {hasQty ? `${material.quantity.value.value} ${material.quantity.value.unit}` : '—'}
               </span>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ color: 'var(--text-secondary)', fontWeight: 700 }}>GST Tax:</span>
-              <span style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                fontSize: '11px',
-                fontWeight: 600,
-                padding: '2px 6px',
-                borderRadius: '4px',
-                background: hasGst && material.gst.isGSTInvoice ? '#D1FAE5' : '#F1F5F9',
-                color: hasGst && material.gst.isGSTInvoice ? '#065F46' : '#64748B',
-                border: `1px solid ${hasGst && material.gst.isGSTInvoice ? '#6EE7B7' : '#CBD5E1'}`,
-              }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+              <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>GST Tax:</span>
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  fontSize: '10px',
+                  fontWeight: 700,
+                  padding: '2px 7px',
+                  borderRadius: '2px',
+                  background: hasGst && material.gst.isGSTInvoice ? 'var(--accent-mint)' : 'var(--bg-surface-subtle)',
+                  color: hasGst && material.gst.isGSTInvoice ? '#065F46' : '#475569',
+                  border: '1.5px solid var(--color-border)',
+                }}
+              >
                 {hasGst
-                  ? (material.gst.isGSTInvoice
-                      ? `GST ${material.gst.rate}% (+₹${gstAmount.toLocaleString('en-IN')})`
-                      : `${material.gst.rate}% Exempt`)
-                  : '[Enter GST]'}
+                  ? material.gst.isGSTInvoice
+                    ? `GST ${material.gst.rate}% (+₹${gstAmount.toLocaleString('en-IN')})`
+                    : `${material.gst.rate}% Exempt`
+                  : '—'}
               </span>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: 'var(--text-secondary)', fontWeight: 700 }}>Brand / Mfr:</span>
-              <span style={{ color: material.company.value && material.company.value !== 'PW' ? 'var(--text-primary)' : 'var(--text-secondary)', fontWeight: 700, fontSize: '12px' }}>{material.company.value || '—'}</span>
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+              <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>Brand / Mfr:</span>
+              <span style={{ color: material.company.value && material.company.value !== 'PW' ? 'var(--text-primary)' : 'var(--text-secondary)', fontWeight: 700, fontSize: '11px' }}>
+                {material.company.value || '—'}
+              </span>
             </div>
+
+            {material.project && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+                <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>Project / Site:</span>
+                <span style={{ color: 'var(--text-primary)', fontWeight: 700, fontSize: '11px' }}>
+                  {material.project}
+                </span>
+              </div>
+            )}
           </div>
 
-          {/* Card Actions: Edit, Duplicate, Delete (Saved badge removed - all records are saved) */}
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'flex-end',
-            gap: '4px',
-            paddingTop: '10px',
-            borderTop: '1.5px solid var(--color-border)',
-          }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'flex-end',
+              gap: '6px',
+              paddingTop: '10px',
+              borderTop: '2px solid var(--color-border-subtle)',
+            }}
+          >
             <button
               type="button"
               onClick={() => onViewPhoto?.(material)}
               className="btn-icon"
-              style={{ width: '36px', height: '36px', color: material.photoUrl ? '#202020' : '#94A3B8' }}
+              style={{ width: '40px', height: '40px', color: material.photoUrl ? '#1E293B' : '#94A3B8' }}
               title={material.photoUrl ? 'View original photo' : 'No photo attached'}
               aria-label="View photo"
             >
@@ -319,10 +362,13 @@ export const MaterialCard: React.FC<MaterialCardProps> = ({
 
             <button
               type="button"
-              onClick={() => setIsEditing(true)}
+              disabled={isReadOnlyViewer}
+              onClick={() => {
+                if (!isReadOnlyViewer) setIsEditing(true);
+              }}
               className="btn-icon"
-              style={{ width: '36px', height: '36px' }}
-              title="Edit item"
+              style={{ width: '40px', height: '40px', opacity: isReadOnlyViewer ? 0.45 : 1, cursor: isReadOnlyViewer ? 'not-allowed' : 'pointer' }}
+              title={isReadOnlyViewer ? 'View-only access' : 'Edit item'}
               aria-label="Edit item"
             >
               <Edit3 size={15} strokeWidth={2.2} />
@@ -330,10 +376,13 @@ export const MaterialCard: React.FC<MaterialCardProps> = ({
 
             <button
               type="button"
-              onClick={() => onDuplicate(material.id)}
+              disabled={isReadOnlyViewer}
+              onClick={() => {
+                if (!isReadOnlyViewer) onDuplicate(material.id);
+              }}
               className="btn-icon"
-              style={{ width: '36px', height: '36px' }}
-              title="Duplicate item"
+              style={{ width: '40px', height: '40px', opacity: isReadOnlyViewer ? 0.45 : 1, cursor: isReadOnlyViewer ? 'not-allowed' : 'pointer' }}
+              title={isReadOnlyViewer ? 'View-only access' : 'Duplicate item'}
               aria-label="Duplicate item"
             >
               <Copy size={15} strokeWidth={2.2} />
@@ -341,14 +390,15 @@ export const MaterialCard: React.FC<MaterialCardProps> = ({
 
             <button
               type="button"
+              disabled={isReadOnlyViewer}
               onClick={() => {
-                if (window.confirm(`Delete "${material.item.value}"?\n\nThis action cannot be undone.`)) {
+                if (!isReadOnlyViewer && window.confirm(`Delete "${material.item.value}"?\n\nThis action cannot be undone.`)) {
                   onDelete(material.id);
                 }
               }}
               className="btn-icon"
-              style={{ width: '36px', height: '36px', color: '#202020' }}
-              title="Delete item"
+              style={{ width: '40px', height: '40px', color: '#1E293B', opacity: isReadOnlyViewer ? 0.45 : 1, cursor: isReadOnlyViewer ? 'not-allowed' : 'pointer' }}
+              title={isReadOnlyViewer ? 'View-only access' : 'Delete item'}
               aria-label="Delete item"
             >
               <Trash2 size={15} strokeWidth={2.2} />

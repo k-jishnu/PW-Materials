@@ -20,6 +20,7 @@ interface AuthState {
   isAdmin: boolean;
   isEditor: boolean;
   isViewer: boolean;
+  isReadOnlyViewer: boolean;
   refreshProfile: () => Promise<void>;
   signOut: () => Promise<void>;
 }
@@ -36,6 +37,7 @@ export const AuthContext = createContext<AuthState>({
   isAdmin: false,
   isEditor: false,
   isViewer: false,
+  isReadOnlyViewer: false,
   refreshProfile: async () => {},
   signOut: async () => {},
 });
@@ -47,15 +49,40 @@ export function useAuthProvider(): AuthState {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
-  const fetchProfileForUser = useCallback(async (userId: string) => {
+  const readCachedProfile = useCallback((userId: string): UserProfile | null => {
     try {
-      const p = await authService.getProfile(userId);
-      setProfile(p);
-    } catch (e) {
-      console.error('Error fetching user profile:', e);
-      setProfile(null);
+      const raw = sessionStorage.getItem(`pw_profile_cache_${userId}`);
+      return raw ? (JSON.parse(raw) as UserProfile) : null;
+    } catch {
+      return null;
     }
   }, []);
+
+  const writeCachedProfile = useCallback((userId: string, p: UserProfile | null) => {
+    try {
+      if (p) {
+        sessionStorage.setItem(`pw_profile_cache_${userId}`, JSON.stringify(p));
+      } else {
+        sessionStorage.removeItem(`pw_profile_cache_${userId}`);
+      }
+    } catch {
+      // Ignore
+    }
+  }, []);
+
+  const fetchProfileForUser = useCallback(
+    async (userId: string) => {
+      try {
+        const p = await authService.getProfile(userId);
+        setProfile(p);
+        writeCachedProfile(userId, p);
+      } catch (e) {
+        console.error('Error fetching user profile:', e);
+        setProfile((prev) => prev || null);
+      }
+    },
+    [writeCachedProfile]
+  );
 
   const refreshProfile = useCallback(async () => {
     if (user?.id) {
@@ -72,7 +99,14 @@ export function useAuthProvider(): AuthState {
         if (isMounted) {
           if (session?.user) {
             setUser(session.user);
-            await fetchProfileForUser(session.user.id);
+            const cached = readCachedProfile(session.user.id);
+            if (cached) {
+              setProfile(cached);
+              setIsLoading(false);
+              void fetchProfileForUser(session.user.id);
+            } else {
+              await fetchProfileForUser(session.user.id);
+            }
           } else {
             setUser(null);
             setProfile(null);
@@ -95,7 +129,9 @@ export function useAuthProvider(): AuthState {
         if (!isMounted) return;
         if (session?.user) {
           setUser(session.user);
-          await fetchProfileForUser(session.user.id);
+          const cached = readCachedProfile(session.user.id);
+          if (cached) setProfile(cached);
+          void fetchProfileForUser(session.user.id);
         } else {
           setUser(null);
           setProfile(null);
@@ -147,15 +183,16 @@ export function useAuthProvider(): AuthState {
         window.removeEventListener('message', handlePopupMessage);
       }
     };
-  }, [fetchProfileForUser]);
+  }, [fetchProfileForUser, readCachedProfile]);
 
   const signOut = useCallback(async () => {
     setIsLoading(true);
+    if (user?.id) writeCachedProfile(user.id, null);
     await authService.signOut();
     setUser(null);
     setProfile(null);
     setIsLoading(false);
-  }, []);
+  }, [user, writeCachedProfile]);
 
   const role: UserRole = profile?.role || 'VIEWER';
   const approvalStatus: ApprovalStatus = profile?.approval_status || 'PENDING';
@@ -165,6 +202,7 @@ export function useAuthProvider(): AuthState {
   const isAdmin = isApproved && (role === 'ROOT_ADMIN' || role === 'ADMIN');
   const isEditor = isApproved && (role === 'ROOT_ADMIN' || role === 'ADMIN' || role === 'EDITOR');
   const isViewer = isApproved;
+  const isReadOnlyViewer = false;
 
   return {
     user,
@@ -178,6 +216,7 @@ export function useAuthProvider(): AuthState {
     isAdmin,
     isEditor,
     isViewer,
+    isReadOnlyViewer,
     refreshProfile,
     signOut,
   };

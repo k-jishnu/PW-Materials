@@ -156,13 +156,13 @@ export const AuthCallbackPage: React.FC<AuthCallbackPageProps> = ({ onNavigate }
 
   return (
     <div
+      className="bg-graph-paper"
       style={{
         minHeight: '100vh',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         padding: '24px',
-        backgroundColor: 'var(--bg-page)',
       }}
     >
       <div
@@ -171,28 +171,59 @@ export const AuthCallbackPage: React.FC<AuthCallbackPageProps> = ({ onNavigate }
           width: '100%',
           maxWidth: '400px',
           padding: '32px 24px',
-          background: 'var(--bg-card)',
+          background: '#FFFFFF',
+          border: '2px solid var(--color-border)',
+          borderRadius: '2px',
+          boxShadow: '4px 4px 0 #1E293B',
           textAlign: 'center',
         }}
       >
         {errorMsg ? (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px' }}>
-            <AlertCircle size={32} color="#DC2626" />
-            <h2 style={{ fontSize: '18px', fontWeight: 900, margin: 0 }}>Authentication Error</h2>
+            <div
+              style={{
+                width: '48px',
+                height: '48px',
+                borderRadius: '2px',
+                background: 'var(--accent-danger)',
+                border: '2px solid var(--color-border)',
+                boxShadow: 'var(--shadow-hard-xs)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <AlertCircle size={24} color="#991B1B" />
+            </div>
+            <h2 style={{ fontSize: '18px', fontWeight: 700, margin: 0 }}>Authentication Error</h2>
             <p style={{ fontSize: '13px', color: '#991B1B', margin: 0 }}>{errorMsg}</p>
             <button
               type="button"
               onClick={() => onNavigate('/login')}
               className="btn btn-primary"
-              style={{ marginTop: '12px', height: '38px', fontSize: '13px' }}
+              style={{ marginTop: '12px', height: '42px', fontSize: '13px' }}
             >
               Return to Login
             </button>
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px' }}>
-            <RefreshCw size={32} className="spin" color="var(--color-primary)" />
-            <h2 style={{ fontSize: '18px', fontWeight: 900, margin: 0 }}>Authenticating...</h2>
+            <div
+              style={{
+                width: '48px',
+                height: '48px',
+                borderRadius: '2px',
+                background: 'var(--accent-lime)',
+                border: '2px solid var(--color-border)',
+                boxShadow: 'var(--shadow-hard-xs)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <RefreshCw size={22} className="spin" color="#1E293B" />
+            </div>
+            <h2 style={{ fontSize: '18px', fontWeight: 700, margin: 0 }}>Authenticating...</h2>
             <p style={{ fontSize: '13px', color: 'var(--text-secondary)', margin: 0 }}>
               Verifying your security credentials. You will be redirected shortly.
             </p>

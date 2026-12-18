@@ -422,7 +422,7 @@ export async function executeOpenAIVisionRecognition(
 export async function executeGeminiVisionRecognition(
   imageBase64: string,
   apiKey: string,
-  modelName: string = 'gemini-3.5-flash'
+  modelName: string = 'gemini-3.5-flash-lite'
 ): Promise<StructuredRecognitionResult> {
   if (!apiKey || !apiKey.trim()) {
     throw new AIRecognitionError('GEMINI_API_KEY is not configured on the server.', 422, 'MISSING_API_KEY', false);
@@ -442,12 +442,13 @@ export async function executeGeminiVisionRecognition(
     }
   }
 
-  // Model candidates with fallback if primary experiences temporary capacity (503) or deprecation (404)
-  let primaryModel = modelName.trim().replace(/^models\//, '') || 'gemini-3.5-flash';
+  // Model candidates: start with fast lite vision model, fall back on capacity/timeout/deprecation
+  const primaryModel = modelName.trim().replace(/^models\//, '') || 'gemini-3.5-flash-lite';
   const modelCandidates = [
     primaryModel,
     'gemini-3.5-flash-lite',
     'gemini-flash-lite-latest',
+    'gemini-4-hydrogen',
   ].filter((m, idx, arr) => arr.indexOf(m) === idx);
 
   const promptText = mimeType === 'application/pdf'
@@ -481,7 +482,9 @@ export async function executeGeminiVisionRecognition(
   let lastStatus = 500;
   let lastRetryAfter: number | undefined;
 
-  for (const modelToTry of modelCandidates) {
+  for (let i = 0; i < modelCandidates.length; i++) {
+    const modelToTry = modelCandidates[i];
+    const hasNextCandidate = i < modelCandidates.length - 1;
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelToTry}:generateContent?key=${apiKey.trim()}`;
     try {
       response = await fetch(endpoint, {
@@ -490,7 +493,7 @@ export async function executeGeminiVisionRecognition(
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(requestBody),
-        signal: AbortSignal.timeout(35000), // 35s per-model timeout prevents freeze
+        signal: AbortSignal.timeout(20000),
       });
 
       if (response.ok) {
@@ -513,18 +516,23 @@ export async function executeGeminiVisionRecognition(
         throw new AIRecognitionError('Gemini API key is invalid or unauthorized.', 401, 'AUTH_FAILED', false);
       }
 
-      // 400: Input error (e.g. corrupt image) - do not retry
+      // 400: Distinguish invalid API key from corrupt image input
       if (response.status === 400) {
+        const lowerErr = errBody.toLowerCase();
+        if (lowerErr.includes('api key not valid') || lowerErr.includes('api_key_invalid')) {
+          throw new AIRecognitionError('Gemini API key is invalid or unauthorized.', 401, 'AUTH_FAILED', false);
+        }
         throw new AIRecognitionError(`Invalid image content for Gemini Vision: ${errBody}`, 400, 'INVALID_INPUT', false);
       }
 
       // 429: Rate limit
       if (response.status === 429) {
+        if (hasNextCandidate) continue;
         throw new AIRecognitionError('Gemini API rate limit exceeded. Please try again shortly.', 429, 'RATE_LIMIT_EXCEEDED', true, lastRetryAfter);
       }
 
-      // Only fallback on 503 (high demand) or 404 (model not found/deprecated)
-      if (response.status !== 503 && response.status !== 404) {
+      // Fallback on 503, 404, 500, 502
+      if (response.status !== 503 && response.status !== 404 && response.status < 500) {
         throw new AIRecognitionError(lastErr, response.status, 'UPSTREAM_ERROR', false);
       }
     } catch (e: any) {
@@ -533,10 +541,12 @@ export async function executeGeminiVisionRecognition(
       }
       lastErr = e.message || String(e);
       if (e.name === 'TimeoutError' || e.name === 'AbortError' || lastErr.includes('timeout')) {
+        lastStatus = 504;
+        if (hasNextCandidate) continue;
         throw new AIRecognitionError('Gemini Vision request timed out.', 504, 'TIMEOUT', true);
       }
-      // If network error not related to 503/404, throw
       if (!lastErr.includes('503') && !lastErr.includes('404')) {
+        if (hasNextCandidate) continue;
         throw new AIRecognitionError(`Gemini connection error: ${lastErr}`, 503, 'UPSTREAM_UNAVAILABLE', true);
       }
     }
