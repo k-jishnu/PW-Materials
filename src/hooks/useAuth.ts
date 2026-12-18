@@ -104,9 +104,48 @@ export function useAuthProvider(): AuthState {
       }
     );
 
+    const syncSessionFromStorage = async () => {
+      if (!isMounted) return;
+      const { session } = await authService.getSession();
+      if (!isMounted) return;
+      if (session?.user) {
+        setUser(session.user);
+        await fetchProfileForUser(session.user.id);
+      } else {
+        setUser(null);
+        setProfile(null);
+      }
+    };
+
+    // Sync auth session if Google OAuth completes in a popup or another browser tab (same origin)
+    const handleStorageChange = async (event: StorageEvent) => {
+      if (event.key && event.key.includes('auth-token')) {
+        await syncSessionFromStorage();
+      }
+    };
+
+    const handlePopupMessage = async (event: MessageEvent) => {
+      if (
+        typeof window !== 'undefined' &&
+        event.origin === window.location.origin &&
+        event.data?.type === 'SUPABASE_AUTH_SUCCESS'
+      ) {
+        await syncSessionFromStorage();
+      }
+    };
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('storage', handleStorageChange);
+      window.addEventListener('message', handlePopupMessage);
+    }
+
     return () => {
       isMounted = false;
       subscription?.unsubscribe();
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('storage', handleStorageChange);
+        window.removeEventListener('message', handlePopupMessage);
+      }
     };
   }, [fetchProfileForUser]);
 

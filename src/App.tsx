@@ -103,7 +103,7 @@ export const App: React.FC = () => {
     const hasSupabaseClient = !!supabaseService.getClient();
 
     if (!hasSupabaseClient) {
-      // Local fallback mode when no Supabase URL/Key is configured
+      // Local fallback mode when no valid Supabase URL/Key is configured
       return;
     }
 

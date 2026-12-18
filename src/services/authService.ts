@@ -130,31 +130,160 @@ class AuthService {
   }
 
   /**
-   * Sign in with Google OAuth
+   * Sign in or sign up with Google OAuth via Supabase
    */
-  public async signInWithGoogle() {
+  public async signInWithGoogle(): Promise<{
+    url?: string;
+    openedInPopup?: boolean;
+    requiresExternalTab?: boolean;
+  }> {
     const client = supabaseService.getClient();
     if (!client) {
-      throw new Error('Supabase client not initialized. Please verify configuration.');
+      throw new Error(
+        'Google Sign-In requires a real Supabase project. Replace the placeholder VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY environment variables with your actual Supabase URL and anon key.'
+      );
     }
 
-    const redirectTo = typeof window !== 'undefined'
-      ? `${window.location.origin}/auth/callback`
-      : 'https://pwmaterials.vercel.app/auth/callback';
+    const redirectTo =
+      typeof window !== 'undefined'
+        ? `${window.location.origin}/auth/callback`
+        : 'https://pwmaterials.vercel.app/auth/callback';
+
+    let isInIframe = false;
+    if (typeof window !== 'undefined') {
+      try {
+        isInIframe = window.self !== window.top;
+      } catch {
+        isInIframe = true;
+      }
+    }
+
+    // Pre-open popup synchronously on user gesture when inside an iframe so browsers don't block it
+    let popup: Window | null = null;
+    if (isInIframe && typeof window !== 'undefined') {
+      const width = 520;
+      const height = 640;
+      const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - width) / 2));
+      const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - height) / 2));
+      popup = window.open(
+        '',
+        'pw_materials_google_auth',
+        `width=${width},height=${height},left=${left},top=${top},scrollbars=yes,resizable=yes`
+      );
+    }
 
     const { data, error } = await client.auth.signInWithOAuth({
       provider: 'google',
       options: {
         redirectTo,
+        skipBrowserRedirect: isInIframe,
         queryParams: {
           access_type: 'offline',
-          prompt: 'consent',
+          prompt: 'select_account',
         },
       },
     });
 
-    if (error) throw error;
-    return data;
+    if (error) {
+      if (popup && !popup.closed) popup.close();
+      throw error;
+    }
+
+    if (isInIframe && data?.url) {
+      if (popup && !popup.closed) {
+        popup.location.href = data.url;
+        return new Promise((resolve, reject) => {
+          let settled = false;
+          let exchanging = false;
+          const cleanup = () => {
+            window.removeEventListener('message', onMessage);
+            clearInterval(closedTimer);
+          };
+          const finishResolve = () => {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            resolve({ url: data.url, openedInPopup: true });
+          };
+          const finishReject = (err: Error) => {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            reject(err);
+          };
+          const onMessage = async (event: MessageEvent) => {
+            if (event.origin !== window.location.origin) return;
+            const payload = event.data;
+            if (!payload || typeof payload !== 'object') return;
+
+            if (payload.type === 'SUPABASE_AUTH_ERROR') {
+              finishReject(new Error(payload.error || 'Google authentication failed.'));
+              return;
+            }
+
+            if (payload.type === 'SUPABASE_AUTH_CODE' && typeof payload.code === 'string') {
+              exchanging = true;
+              try {
+                const { error: exchangeError } = await client.auth.exchangeCodeForSession(payload.code);
+                if (exchangeError) {
+                  finishReject(exchangeError);
+                  return;
+                }
+                finishResolve();
+              } catch (err: any) {
+                finishReject(err instanceof Error ? err : new Error(err?.message || 'Failed to complete Google sign-in.'));
+              }
+              return;
+            }
+
+            if (
+              payload.type === 'SUPABASE_AUTH_TOKENS' &&
+              typeof payload.access_token === 'string' &&
+              typeof payload.refresh_token === 'string'
+            ) {
+              exchanging = true;
+              try {
+                const { error: setSessionError } = await client.auth.setSession({
+                  access_token: payload.access_token,
+                  refresh_token: payload.refresh_token,
+                });
+                if (setSessionError) {
+                  finishReject(setSessionError);
+                  return;
+                }
+                finishResolve();
+              } catch (err: any) {
+                finishReject(err instanceof Error ? err : new Error(err?.message || 'Failed to restore Google session.'));
+              }
+              return;
+            }
+
+            if (payload.type === 'SUPABASE_AUTH_SUCCESS') {
+              finishResolve();
+            }
+          };
+          window.addEventListener('message', onMessage);
+          const closedTimer = setInterval(() => {
+            if (!exchanging && (!popup || popup.closed)) {
+              finishResolve();
+            }
+          }, 500);
+        });
+      }
+      return { url: data.url, requiresExternalTab: true };
+    }
+
+    return { url: data?.url, requiresExternalTab: false };
+  }
+
+  /**
+   * Exchange PKCE OAuth authorization code for a Supabase session
+   */
+  public async exchangeCodeForSession(code: string) {
+    const client = supabaseService.getClient();
+    if (!client) return { session: null, error: new Error('Supabase client not initialized.') };
+    const { data, error } = await client.auth.exchangeCodeForSession(code);
+    return { session: data?.session || null, error };
   }
 
   /**

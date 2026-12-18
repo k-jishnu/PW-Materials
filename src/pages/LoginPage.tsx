@@ -21,6 +21,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate, onSuccess }) =
   const [rememberMe, setRememberMe] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
+  const [googleAuthUrl, setGoogleAuthUrl] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -57,9 +58,16 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate, onSuccess }) =
 
   const handleGoogleSignIn = async () => {
     setErrorMessage(null);
+    setGoogleAuthUrl(null);
     setIsGoogleLoading(true);
     try {
-      await authService.signInWithGoogle();
+      const result = await authService.signInWithGoogle();
+      if (result?.requiresExternalTab && result.url) {
+        setGoogleAuthUrl(result.url);
+        setIsGoogleLoading(false);
+      } else if (result?.openedInPopup) {
+        setIsGoogleLoading(false);
+      }
     } catch (err: any) {
       console.error('Google Sign-in failed:', err);
       const msg = err.message || '';
@@ -352,6 +360,43 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate, onSuccess }) =
             </>
           )}
         </button>
+
+        {googleAuthUrl && (
+          <div
+            style={{
+              marginTop: '12px',
+              padding: '12px',
+              borderRadius: 'var(--radius-md)',
+              border: '2px solid var(--color-border)',
+              background: '#FFFBEB',
+              textAlign: 'center',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '8px',
+            }}
+          >
+            <p style={{ fontSize: '12px', color: 'var(--text-primary)', margin: 0, lineHeight: 1.4 }}>
+              Your browser blocked the sign-in pop-up. Click below to continue with Google:
+            </p>
+            <a
+              href={googleAuthUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-primary"
+              style={{
+                width: '100%',
+                height: '40px',
+                fontSize: '13px',
+                textDecoration: 'none',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              Open Google Sign-In
+            </a>
+          </div>
+        )}
 
         {/* Footer Link */}
         <div style={{ textAlign: 'center', marginTop: '24px', fontSize: '13px', color: 'var(--text-secondary)' }}>

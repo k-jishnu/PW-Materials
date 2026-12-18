@@ -51,11 +51,14 @@ class SupabaseService {
       const stored = localStorage.getItem(SUPABASE_STORAGE_KEY);
       if (stored) {
         const parsed = JSON.parse(stored);
-        return {
-          url: parsed.url || envUrl,
-          anonKey: parsed.anonKey || envKey,
-          isConnected: false,
-        };
+        const storedValid = !this.isPlaceholderConfig(parsed.url || '', parsed.anonKey || '');
+        if (storedValid) {
+          return {
+            url: parsed.url,
+            anonKey: parsed.anonKey,
+            isConnected: false,
+          };
+        }
       }
     } catch {
       // Ignore
@@ -68,10 +71,60 @@ class SupabaseService {
     };
   }
 
+  private isPlaceholderConfig(url: string, anonKey: string): boolean {
+    const trimmedUrl = url.trim().toLowerCase();
+    const trimmedKey = anonKey.trim().toLowerCase();
+    if (!trimmedUrl || !trimmedKey) return true;
+
+    const placeholderUrlPatterns = [
+      'your-project-id.supabase.co',
+      'your-project.supabase.co',
+      'your_project',
+      'example.supabase.co',
+      'placeholder',
+    ];
+    const placeholderKeyPatterns = [
+      'your-supabase-anon',
+      'your_supabase_anon',
+      'your-anon-key',
+      'placeholder',
+    ];
+
+    if (placeholderUrlPatterns.some((pattern) => trimmedUrl.includes(pattern))) {
+      return true;
+    }
+    if (placeholderKeyPatterns.some((pattern) => trimmedKey.includes(pattern))) {
+      return true;
+    }
+
+    try {
+      const parsed = new URL(trimmedUrl);
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+        return true;
+      }
+    } catch {
+      return true;
+    }
+
+    return false;
+  }
+
   private initClient(): void {
-    if (this.config.url && this.config.anonKey) {
+    if (!this.isPlaceholderConfig(this.config.url, this.config.anonKey)) {
       try {
-        this.client = createClient(this.config.url, this.config.anonKey);
+        const isOAuthPopupCallback =
+          typeof window !== 'undefined' &&
+          window.location.pathname.startsWith('/auth/callback') &&
+          Boolean(window.opener && window.opener !== window);
+
+        this.client = createClient(this.config.url, this.config.anonKey, {
+          auth: {
+            detectSessionInUrl: !isOAuthPopupCallback,
+            persistSession: true,
+            autoRefreshToken: true,
+            flowType: 'pkce',
+          },
+        });
         this.config.isConnected = true;
       } catch (e) {
         console.error('Supabase init error:', e);

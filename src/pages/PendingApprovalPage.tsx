@@ -6,7 +6,7 @@
 //
 
 import React, { useState } from 'react';
-import { Clock, RefreshCw, LogOut, Mail, ShieldAlert, CheckCircle2 } from 'lucide-react';
+import { Clock, RefreshCw, LogOut } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 
 interface PendingApprovalPageProps {
@@ -38,144 +38,88 @@ export const PendingApprovalPage: React.FC<PendingApprovalPageProps> = ({ onNavi
     onNavigate('/login');
   };
 
+  const accountName =
+    profile?.full_name ||
+    user?.user_metadata?.full_name ||
+    user?.user_metadata?.name ||
+    'Registered User';
+  const accountEmail = user?.email || profile?.email || 'N/A';
+  const registrationMethod =
+    profile?.registration_method ||
+    profile?.auth_provider ||
+    user?.app_metadata?.provider ||
+    'Email';
+
   return (
-    <div
-      style={{
-        minHeight: '100vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '24px 16px',
-        backgroundColor: 'var(--bg-page)',
-        boxSizing: 'border-box',
-      }}
-    >
-      <div
-        className="card"
-        style={{
-          width: '100%',
-          maxWidth: '500px',
-          padding: '36px 30px',
-          background: 'var(--bg-card)',
-          boxSizing: 'border-box',
-          textAlign: 'center',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-        }}
-      >
-        {/* Pending Icon */}
-        <div
-          style={{
-            width: '64px',
-            height: '64px',
-            borderRadius: '50%',
-            backgroundColor: '#FEF3C7',
-            border: '2.5px solid var(--color-border)',
-            boxShadow: 'var(--shadow-hard-xs)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            marginBottom: '18px',
-          }}
-        >
-          <Clock size={32} strokeWidth={2.5} color="#D97706" />
+    <div className="pending-approval-page">
+      <div className="card pending-approval-card">
+        {/* Compact Header */}
+        <div className="pending-approval-header">
+          <div className="pending-approval-icon">
+            <Clock size={24} strokeWidth={2.5} color="#D97706" />
+          </div>
+
+          <h1 className="pending-approval-title">
+            Your account is awaiting administrator approval.
+          </h1>
+
+          <p className="pending-approval-desc">
+            Every new account must be approved by an administrator before you can access materials, invoices, and exports.
+          </p>
         </div>
 
-        <h1 style={{ fontSize: '24px', fontWeight: 900, color: 'var(--text-primary)', fontFamily: 'var(--font-serif)', margin: 0 }}>
-          Your account is awaiting administrator approval.
-        </h1>
-
-        <p style={{ fontSize: '14px', color: 'var(--text-secondary)', marginTop: '8px', lineHeight: 1.5, maxWidth: '420px' }}>
-          Thank you for registering. In accordance with PW Materials security policies, every new registration must be approved by an authorized administrator before materials, invoices, and exports can be accessed.
-        </p>
-
-        {/* Account Metadata Card */}
-        <div
-          style={{
-            width: '100%',
-            background: '#FFFFFF',
-            border: '2px solid var(--color-border)',
-            borderRadius: 'var(--radius-md)',
-            boxShadow: 'var(--shadow-hard-xs)',
-            padding: '16px',
-            margin: '22px 0 16px',
-            textAlign: 'left',
-            fontSize: '13px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '8px',
-            boxSizing: 'border-box',
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #E5E7EB', paddingBottom: '6px' }}>
-            <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>Account Name:</span>
-            <strong style={{ color: 'var(--text-primary)' }}>{profile?.full_name || 'Registered User'}</strong>
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #E5E7EB', paddingBottom: '6px' }}>
-            <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>Account Email:</span>
-            <strong style={{ color: 'var(--text-primary)' }}>{user?.email || profile?.email || 'N/A'}</strong>
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #E5E7EB', paddingBottom: '6px' }}>
-            <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>Approval Status:</span>
-            <span
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '4px',
-                background: '#FEF3C7',
-                color: '#92400E',
-                border: '1.5px solid #F59E0B',
-                borderRadius: 'var(--radius-pill)',
-                padding: '1px 8px',
-                fontWeight: 800,
-                fontSize: '11px',
-              }}
-            >
-              PENDING REVIEW
+        {/* Account Details Box */}
+        <div className="pending-approval-details">
+          <div className="pending-approval-row">
+            <span className="pending-approval-label">Account Name</span>
+            <span className="pending-approval-value" title={accountName}>
+              {accountName}
             </span>
           </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-            <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>Registration Method:</span>
-            <strong style={{ textTransform: 'capitalize' }}>{profile?.registration_method || 'Email'}</strong>
+
+          <div className="pending-approval-row pending-approval-row-email">
+            <span className="pending-approval-label">Account Email</span>
+            <span className="pending-approval-value" title={accountEmail}>
+              {accountEmail}
+            </span>
+          </div>
+
+          <div className="pending-approval-row">
+            <span className="pending-approval-label">Approval Status</span>
+            <span className="pending-approval-badge">PENDING REVIEW</span>
+          </div>
+
+          <div className="pending-approval-row">
+            <span className="pending-approval-label">Registration Method</span>
+            <span className="pending-approval-value" style={{ textTransform: 'capitalize' }}>
+              {registrationMethod}
+            </span>
           </div>
         </div>
 
         {/* Check Status Feedback */}
         {checkStatusMessage && (
-          <div
-            style={{
-              fontSize: '12px',
-              color: 'var(--text-secondary)',
-              background: 'rgba(255, 255, 255, 0.7)',
-              padding: '6px 12px',
-              borderRadius: 'var(--radius-sm)',
-              border: '1px solid var(--color-border)',
-              marginBottom: '16px',
-            }}
-          >
+          <div className="pending-approval-feedback">
             {checkStatusMessage}
           </div>
         )}
 
         {/* Action Buttons */}
-        <div style={{ display: 'flex', gap: '10px', width: '100%', flexWrap: 'wrap' }}>
+        <div className="pending-approval-actions">
           <button
             type="button"
             onClick={handleRefresh}
             disabled={isChecking}
-            className="btn btn-primary"
-            style={{ flex: 1, minWidth: '160px', height: '42px', fontSize: '13px' }}
+            className="btn btn-primary pending-approval-btn"
           >
-            <RefreshCw size={15} className={isChecking ? 'spin' : ''} />
+            <RefreshCw size={15} className={isChecking ? 'animate-spin' : ''} />
             <span>{isChecking ? 'Checking...' : 'Refresh Status'}</span>
           </button>
 
           <button
             type="button"
             onClick={handleSignOut}
-            className="btn btn-secondary"
-            style={{ flex: 1, minWidth: '120px', height: '42px', fontSize: '13px' }}
+            className="btn btn-secondary pending-approval-btn"
           >
             <LogOut size={15} />
             <span>Sign Out</span>
@@ -183,9 +127,9 @@ export const PendingApprovalPage: React.FC<PendingApprovalPageProps> = ({ onNavi
         </div>
 
         {/* Guidance Footer */}
-        <div style={{ marginTop: '24px', fontSize: '12px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-          Need expedited access? Please contact your organization's PW Materials administrator directly.
-        </div>
+        <p className="pending-approval-footer">
+          Need expedited access? Contact your PW Materials administrator directly.
+        </p>
       </div>
     </div>
   );
