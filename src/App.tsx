@@ -372,7 +372,14 @@ const AppContent: React.FC = () => {
         items: mappedItems,
         source: 'ai',
         photoUrl: imageBase64,
-        documentType: isMaterialPhoto ? 'material_photo' : 'invoice',
+        documentType: isMaterialPhoto ? 'material_photo' : (result.documentType === 'receipt' ? 'receipt' : 'invoice'),
+        extractedGrandTotal: isMaterialPhoto ? null : (result.totalAmount ?? null),
+        extractedSubtotal: isMaterialPhoto ? null : (result.subtotal ?? null),
+        extractedTaxAmount: isMaterialPhoto ? null : (result.taxAmount ?? null),
+        extractedLineSum: isMaterialPhoto ? null : (result.computedLineSum ?? null),
+        totalMismatch: isMaterialPhoto ? false : Boolean(result.totalMismatch),
+        totalDifference: isMaterialPhoto ? null : (result.totalDifference ?? null),
+        billNotes: result.notes || undefined,
       });
       setIsAddModalOpen(true);
     } catch (err: any) {
@@ -423,15 +430,24 @@ const AppContent: React.FC = () => {
     setIsAddModalOpen(true);
   };
 
-  const handleModalSubmit = async (items: ReviewItemData[]) => {
-    const res = await confirmMaterials(items);
+  const handleModalSubmit = async (
+    items: ReviewItemData[],
+    billMeta?: {
+      extractedGrandTotal?: number | null;
+      extractedSubtotal?: number | null;
+      extractedTaxAmount?: number | null;
+      notes?: string;
+      documentType?: 'material_photo' | 'invoice' | 'receipt' | 'unknown';
+    }
+  ) => {
+    const res = await confirmMaterials(items, billMeta);
     if (res.success) {
       setPurchases(getPurchases());
       if (res.dbWarning) {
-        showToast(`Saved locally. Cloud DB sync notice: ${res.dbWarning}`, 'info');
+        showToast(`Saved locally. Sync notice: ${res.dbWarning}`, 'info');
       } else {
         showToast(
-          `Added ${items.length} ${items.length === 1 ? 'material' : 'materials'} successfully.`,
+          `Synced ${items.length} ${items.length === 1 ? 'purchase' : 'purchases'}${res.syncedToCloud ? ' to invoices, purchases & materials' : ''}.`,
           'success'
         );
       }

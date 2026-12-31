@@ -25,14 +25,13 @@ import {
   AlertCircle,
   UserCheck,
   UserX,
-  History,
   Mail,
   AlertTriangle,
 } from 'lucide-react';
 import { authService } from '@/services/authService';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/components/Toast/ToastContext';
-import { UserProfile, UserRole, AuditLogEntry } from '@/types';
+import { UserProfile, UserRole } from '@/types';
 
 interface AdminUsersPageProps {
   onPendingCountChange?: (count: number) => void;
@@ -42,7 +41,6 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({ onPendingCountCh
   const { isRootAdmin } = useAuth();
   const { showToast } = useToast();
   const [profiles, setProfiles] = useState<UserProfile[]>([]);
-  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [actionSuccessMessage, setActionSuccessMessage] = useState<string | null>(null);
@@ -50,8 +48,8 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({ onPendingCountCh
   // Per-pending-user selected role before approval
   const [selectedRoles, setSelectedRoles] = useState<Record<string, UserRole>>({});
 
-  // Tabs: 'pending' | 'approved' | 'rejected' | 'suspended' | 'audit'
-  const [activeTab, setActiveTab] = useState<'pending' | 'approved' | 'rejected' | 'suspended' | 'audit'>('pending');
+  // Tabs: 'pending' | 'approved' | 'rejected' | 'suspended'
+  const [activeTab, setActiveTab] = useState<'pending' | 'approved' | 'rejected' | 'suspended'>('pending');
   const [searchQuery, setSearchQuery] = useState('');
 
   // Confirmation Dialog State
@@ -74,12 +72,8 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({ onPendingCountCh
     setIsLoading(true);
     setErrorMessage(null);
     try {
-      const [userList, logs] = await Promise.all([
-        authService.getAllProfiles(),
-        authService.getAuditLogs(),
-      ]);
+      const userList = await authService.getAllProfiles();
       setProfiles(userList);
-      setAuditLogs(logs);
       const pendingCount = userList.filter((p) => p.approval_status === 'PENDING').length;
       onPendingCountChange?.(pendingCount);
     } catch (err: any) {
@@ -310,7 +304,7 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({ onPendingCountCh
             </h2>
           </div>
           <p style={{ fontSize: '13px', color: 'var(--text-secondary)', marginTop: '6px', marginBottom: 0 }}>
-            Approve registered accounts, assign role permissions, and inspect audit records.
+            Approve registered accounts and assign role permissions.
           </p>
         </div>
 
@@ -445,42 +439,29 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({ onPendingCountCh
             <AlertTriangle size={14} />
             <span>Suspended ({suspendedUsers.length})</span>
           </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('audit')}
-            className={`filter-chip ${activeTab === 'audit' ? 'active' : ''}`}
-            style={{ gap: '6px' }}
-          >
-            <History size={14} />
-            <span>Audit Logs ({auditLogs.length})</span>
-          </button>
         </div>
 
         {/* Search */}
-        {activeTab !== 'audit' && (
-          <div style={{ position: 'relative', flex: '1 1 220px', maxWidth: '300px', minWidth: 0 }}>
-            <input
-              type="text"
-              placeholder="Search name, email, phone..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="input-base"
-              style={{
-                width: '100%',
-                height: '42px',
-                padding: '0 12px 0 34px',
-                fontSize: '13px',
-              }}
-            />
-            <Search size={14} color="var(--text-secondary)" style={{ position: 'absolute', left: '11px', top: '14px' }} />
-          </div>
-        )}
+        <div style={{ position: 'relative', flex: '1 1 220px', maxWidth: '300px', minWidth: 0 }}>
+          <input
+            type="text"
+            placeholder="Search name, email, phone..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="input-base"
+            style={{
+              width: '100%',
+              height: '42px',
+              padding: '0 12px 0 34px',
+              fontSize: '13px',
+            }}
+          />
+          <Search size={14} color="var(--text-secondary)" style={{ position: 'absolute', left: '11px', top: '14px' }} />
+        </div>
       </div>
 
       {/* User Management List / Table */}
-      {activeTab !== 'audit' && (
-        <div className="card" style={{ padding: '0', overflow: 'hidden' }}>
+      <div className="card" style={{ padding: '0', overflow: 'hidden' }}>
           {displayedList.length === 0 ? (
             <div style={{ padding: '36px 20px', textAlign: 'center', color: 'var(--text-secondary)', fontSize: '14px' }}>
               No {activeTab} user accounts found.
@@ -818,66 +799,7 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({ onPendingCountCh
               </div>
             </>
           )}
-        </div>
-      )}
-
-      {/* Tab 5: Audit Logs */}
-      {activeTab === 'audit' && (
-        <div className="card" style={{ padding: '0', overflow: 'hidden' }}>
-          {auditLogs.length === 0 ? (
-            <div style={{ padding: '40px 20px', textAlign: 'center', color: 'var(--text-secondary)' }}>
-              No audit log entries recorded yet.
-            </div>
-          ) : (
-            <div style={{ overflowX: 'auto', width: '100%' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
-                <thead>
-                  <tr style={{ background: 'var(--accent-lavender-soft)', borderBottom: '2px solid var(--color-border)', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                    <th style={{ padding: '12px 16px', fontWeight: 700 }}>Timestamp</th>
-                    <th style={{ padding: '12px 16px', fontWeight: 700 }}>Action</th>
-                    <th style={{ padding: '12px 16px', fontWeight: 700 }}>Actor</th>
-                    <th style={{ padding: '12px 16px', fontWeight: 700 }}>Target</th>
-                    <th style={{ padding: '12px 16px', fontWeight: 700 }}>Details</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {auditLogs.map((log) => (
-                    <tr key={log.id} style={{ borderBottom: '1px solid var(--color-border-subtle)', background: '#FFFFFF' }}>
-                      <td className="tabular-nums" style={{ padding: '12px 16px', color: 'var(--text-secondary)', fontSize: '12px', whiteSpace: 'nowrap' }}>
-                        {new Date(log.created_at).toLocaleString()}
-                      </td>
-                      <td style={{ padding: '12px 16px' }}>
-                        <span
-                          style={{
-                            display: 'inline-block',
-                            background: 'var(--bg-surface-subtle)',
-                            border: '2px solid var(--color-border)',
-                            borderRadius: '2px',
-                            padding: '2px 8px',
-                            fontWeight: 700,
-                            fontSize: '11px',
-                          }}
-                        >
-                          {log.action}
-                        </span>
-                      </td>
-                      <td style={{ padding: '12px 16px', fontWeight: 700 }}>
-                        {log.actor_email || 'System'}
-                      </td>
-                      <td style={{ padding: '12px 16px', color: 'var(--text-secondary)', fontSize: '12px' }}>
-                        {log.target_type}: {log.target_id?.slice(0, 8)}...
-                      </td>
-                      <td style={{ padding: '12px 16px', fontSize: '12px', color: 'var(--text-secondary)' }}>
-                        {log.details ? JSON.stringify(log.details) : '—'}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      )}
+      </div>
 
       {/* Confirmation Dialog Modal */}
       {confirmModal.isOpen && (

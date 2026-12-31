@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import path from 'path';
 import fs from 'fs';
 import { aiRecognitionPlugin } from './vite-plugin-ai-recognition';
+import { smsGatewayPlugin } from './vite-plugin-sms';
 
 function parseEnvFile(filePath: string): Record<string, string> {
   const result: Record<string, string> = {};
@@ -51,6 +52,7 @@ export default defineConfig({
   plugins: [
     react(),
     aiRecognitionPlugin(),
+    smsGatewayPlugin(),
   ],
   define: defineEnv,
   resolve: {

@@ -7,11 +7,29 @@ const SUPABASE_STORAGE_KEY = 'pw_materials_supabase_config';
 const LOCAL_PURCHASES_KEY = 'pw_materials_local_purchases';
 const LOCAL_MATERIALS_KEY = 'pw_materials_local_draft_materials';
 
-const DEFAULT_CONFIG: SupabaseConfig = {
-  url: '',
-  anonKey: '',
-  isConnected: false,
-};
+export interface VerifiedBillMeta {
+  extractedGrandTotal?: number | null;
+  extractedSubtotal?: number | null;
+  extractedTaxAmount?: number | null;
+  notes?: string;
+  documentType?: 'material_photo' | 'invoice' | 'receipt' | 'unknown';
+}
+
+export function extractUniqueMaterialNames(names: Array<string | null | undefined>): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of names) {
+    if (typeof raw !== 'string') continue;
+    const trimmed = raw.replace(/\s+/g, ' ').trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      result.push(trimmed);
+    }
+  }
+  return result;
+}
 
 class SupabaseService {
   private client: SupabaseClient | null = null;
@@ -244,7 +262,11 @@ class SupabaseService {
     return null;
   }
 
-  private toDbPurchaseRow(record: PurchaseRecord, includeProject = true): Record<string, any> {
+  private toDbPurchaseRow(
+    record: PurchaseRecord,
+    options: { includeProject?: boolean; includeInvoiceNumber?: boolean } = {}
+  ): Record<string, any> {
+    const { includeProject = true, includeInvoiceNumber = true } = options;
     const row: Record<string, any> = {
       id: record.id,
       date: record.date || new Date().toISOString().split('T')[0],
@@ -268,7 +290,43 @@ class SupabaseService {
     if (includeProject && record.project !== undefined) {
       row.project = record.project || null;
     }
+    if (includeInvoiceNumber && record.invoiceNumber) {
+      row.invoice_number = record.invoiceNumber;
+    }
     return row;
+  }
+
+  private async writePurchaseRow(
+    mode: 'insert' | 'update',
+    record: PurchaseRecord,
+    photoToPersist?: string
+  ): Promise<{ error: any }> {
+    if (!this.client) return { error: null };
+    const effectiveRecord: PurchaseRecord = { ...record, photoUrl: photoToPersist ?? record.photoUrl };
+
+    let includeProject = true;
+    let includeInvoiceNumber = Boolean(effectiveRecord.invoiceNumber);
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const payload = this.toDbPurchaseRow(effectiveRecord, { includeProject, includeInvoiceNumber });
+      const res =
+        mode === 'insert'
+          ? await this.client.from('purchases').insert([payload])
+          : await this.client.from('purchases').update(payload).eq('id', effectiveRecord.id);
+
+      if (!res.error) return { error: null };
+      const msg = res.error.message || '';
+      if (includeInvoiceNumber && /invoice_number/i.test(msg)) {
+        includeInvoiceNumber = false;
+        continue;
+      }
+      if (includeProject && /project/i.test(msg)) {
+        includeProject = false;
+        continue;
+      }
+      return { error: res.error };
+    }
+    return { error: null };
   }
 
   private fromDbPurchaseRow(row: any): PurchaseRecord {
@@ -299,82 +357,30 @@ class SupabaseService {
       aiRecognized: Boolean(row.ai_recognized ?? row.aiRecognized),
       confidenceAverage: Number(row.confidence_average ?? row.confidenceAverage ?? 1.0),
       createdAt: row.created_at ?? row.createdAt ?? new Date().toISOString(),
+      invoiceNumber: row.invoice_number ?? row.invoiceNumber ?? undefined,
     };
   }
 
   /**
-   * Queries ONLY Supabase (returns null when unconfigured or query fails, [] when DB is genuinely empty)
+   * Queries ONLY Supabase public.purchases (returns null when unconfigured or query fails, [] when empty)
    */
   public async getRemotePurchasesOnly(): Promise<PurchaseRecord[] | null> {
     if (!this.client) return null;
 
-    // 1. Primary flat ledger: public.purchases
     try {
       const { data, error } = await this.client
         .from('purchases')
         .select('*')
         .order('created_at', { ascending: false });
 
-      if (!error) {
-        if (data && data.length > 0) {
-          return data.map((row) => this.fromDbPurchaseRow(row));
-        }
-        // Check normalized invoices fallback before returning []
-      } else {
+      if (error) {
         console.warn('Purchases table query notice:', error.message);
-      }
-    } catch (e) {
-      console.warn('Purchases table query notice:', e);
-    }
-
-    // 2. Secondary normalized fallback: invoices joined with invoice_items
-    try {
-      const { data: invoicesData, error: invErr } = await this.client
-        .from('invoices')
-        .select('*, invoice_items(*)')
-        .order('invoice_date', { ascending: false });
-
-      if (invErr) {
         return null;
       }
 
-      if (invoicesData && invoicesData.length > 0) {
-        const records: PurchaseRecord[] = [];
-        for (const inv of invoicesData) {
-          const items = inv.invoice_items || [];
-          if (items.length > 0) {
-            for (const it of items) {
-              const sub = (Number(it.unit_price) || 0) * (Number(it.quantity) || 1);
-              const gst = Number(it.tax_amount) || 0;
-              records.push({
-                id: it.id || `pur-${Date.now()}`,
-                date: inv.invoice_date || new Date().toISOString().split('T')[0],
-                item: it.item_name,
-                sku: `INV-${(inv.invoice_number || 'DOC').replace(/[^a-zA-Z0-9]/g, '')}`,
-                vendor: inv.supplier_name === 'Unknown Vendor' ? '' : (inv.supplier_name || ''),
-                company: '',
-                quantity: Number(it.quantity) || 1,
-                unit: it.unit || "no's",
-                unitPrice: Number(it.unit_price) || 0,
-                totalPrice: sub,
-                gstRate: sub > 0 && gst > 0 ? Math.round((gst / sub) * 100) : 0,
-                gstAmount: gst,
-                netAmount: sub + gst,
-                isGSTInvoice: gst > 0,
-                photoUrl: inv.storage_path || undefined,
-                aiRecognized: true,
-                confidenceAverage: Number(it.confidence_score) || 0.95,
-                createdAt: inv.created_at || new Date().toISOString(),
-              });
-            }
-          }
-        }
-        return records;
-      }
-
-      return [];
+      return (data || []).map((row) => this.fromDbPurchaseRow(row));
     } catch (e) {
-      console.warn('Invoices table fallback notice:', e);
+      console.warn('Purchases table query notice:', e);
       return null;
     }
   }
@@ -466,8 +472,210 @@ class SupabaseService {
   }
 
   /**
-   * Directly inserts a confirmed material into the Supabase 'materials' table,
-   * while also syncing to purchases and local cache.
+   * Saves ONLY unique, trimmed material names into public.materials.
+   * Never writes invoice rows, quantities, vendors, or prices into materials.
+   */
+  public async syncUniqueMaterialNames(
+    rawNames: Array<string | null | undefined>
+  ): Promise<{ insertedCount: number; error?: string }> {
+    const uniqueNames = extractUniqueMaterialNames(rawNames);
+    if (!this.client || uniqueNames.length === 0) {
+      return { insertedCount: 0 };
+    }
+
+    try {
+      const { data: existingRows, error: fetchErr } = await this.client
+        .from('materials')
+        .select('name');
+
+      if (fetchErr) {
+        return { insertedCount: 0, error: `materials: ${fetchErr.message}` };
+      }
+
+      const existingSet = new Set(
+        (existingRows || [])
+          .map((row: any) => (typeof row?.name === 'string' ? row.name.replace(/\s+/g, ' ').trim().toLowerCase() : ''))
+          .filter(Boolean)
+      );
+
+      const missingNames = uniqueNames.filter((name) => !existingSet.has(name.toLowerCase()));
+      if (missingNames.length === 0) {
+        return { insertedCount: 0 };
+      }
+
+      const rowsToInsert = missingNames.map((name) => ({ name }));
+      const { error: insertErr } = await this.client.from('materials').insert(rowsToInsert);
+
+      if (insertErr && insertErr.code !== '23505') {
+        // Fallback: insert one-by-one so partial duplicates don't fail the whole batch
+        let insertedCount = 0;
+        let lastErr: string | undefined;
+        for (const name of missingNames) {
+          const singleRes = await this.client.from('materials').insert([{ name }]);
+          if (!singleRes.error) {
+            insertedCount++;
+          } else if (singleRes.error.code !== '23505') {
+            lastErr = `materials: ${singleRes.error.message}`;
+          }
+        }
+        return { insertedCount, error: lastErr };
+      }
+
+      return { insertedCount: missingNames.length };
+    } catch (err: any) {
+      return { insertedCount: 0, error: `materials: ${err?.message || 'Failed to sync material names.'}` };
+    }
+  }
+
+  /**
+   * Saves a verified bill submission strictly across the 3 data tables:
+   *  1. Upload bill image ONCE to Supabase Storage ('invoices' bucket) if configured.
+   *  2. Insert ONE record into public.invoices.
+   *  3. Insert verified line items into public.purchases.
+   *  4. Insert ONLY unique, trimmed material names into public.materials.
+   */
+  public async saveVerifiedBill(
+    records: PurchaseRecord[],
+    rawPhotoDataUrl?: string | null,
+    billMeta?: VerifiedBillMeta
+  ): Promise<{
+    success: boolean;
+    error?: string;
+    storagePath?: string | null;
+    invoiceId?: string | null;
+    uniqueMaterialsInserted?: number;
+    purchasesSaved?: number;
+  }> {
+    if (records.length === 0) {
+      return { success: true, uniqueMaterialsInserted: 0, purchasesSaved: 0 };
+    }
+
+    // 1. Save to local storage cache first for offline resilience
+    const current = this.getLocalPurchases();
+    const incomingIds = new Set(records.map((r) => r.id));
+    this.savePurchasesLocally([...records, ...current.filter((r) => !incomingIds.has(r.id))]);
+
+    if (!this.client) {
+      return {
+        success: true,
+        uniqueMaterialsInserted: 0,
+        purchasesSaved: records.length,
+      };
+    }
+
+    const syncErrors: string[] = [];
+    let storagePath: string | null = null;
+    let invoiceId: string | null = null;
+
+    try {
+      // Upload bill image ONCE (never duplicated per line item)
+      const firstPhoto = rawPhotoDataUrl || records.find((r) => r.photoUrl)?.photoUrl;
+      if (firstPhoto && firstPhoto.startsWith('data:')) {
+        storagePath = await this.uploadInvoiceImage(firstPhoto);
+      } else if (firstPhoto && firstPhoto.startsWith('idb://photos/')) {
+        const storedRec = await getPhoto(firstPhoto);
+        if (storedRec?.data?.startsWith('data:')) {
+          storagePath = await this.uploadInvoiceImage(storedRec.data, storedRec.fileName);
+        }
+      } else if (firstPhoto && firstPhoto.startsWith('uploads/')) {
+        storagePath = firstPhoto;
+      }
+
+      let ownerId: string | null = null;
+      try {
+        const { data: { user } } = await this.client.auth.getUser();
+        ownerId = user?.id || null;
+      } catch {
+        ownerId = null;
+      }
+
+      const primary = records[0];
+      const computedSubtotal = Math.round(records.reduce((sum, r) => sum + (Number(r.totalPrice) || 0), 0) * 100) / 100;
+      const computedTax = Math.round(records.reduce((sum, r) => sum + (Number(r.gstAmount) || 0), 0) * 100) / 100;
+      const computedNet = Math.round(records.reduce((sum, r) => sum + (Number(r.netAmount) || 0), 0) * 100) / 100;
+
+      const invoiceRef =
+        records.find((r) => r.invoiceNumber && r.invoiceNumber.trim())?.invoiceNumber?.trim() ||
+        `INV-${primary.id.slice(-6)}`;
+
+      const invoiceUUID = crypto.randomUUID();
+      const { error: invError } = await this.client.from('invoices').insert([
+        {
+          id: invoiceUUID,
+          owner_id: ownerId,
+          supplier_name: (primary.vendor || '').trim() || null,
+          invoice_number: invoiceRef,
+          invoice_date: primary.date || new Date().toISOString().split('T')[0],
+          currency: 'INR',
+          subtotal: computedSubtotal > 0 ? computedSubtotal : (billMeta?.extractedSubtotal ?? 0),
+          tax_amount: computedTax > 0 ? computedTax : (billMeta?.extractedTaxAmount ?? 0),
+          total_amount: computedNet > 0 ? computedNet : (billMeta?.extractedGrandTotal ?? 0),
+          storage_path: storagePath || (primary.photoUrl && !primary.photoUrl.startsWith('data:') ? primary.photoUrl : null),
+          notes: billMeta?.notes || null,
+          extraction_status: 'confirmed',
+        },
+      ]);
+
+      if (invError) {
+        syncErrors.push(`invoices: ${invError.message}`);
+      } else {
+        invoiceId = invoiceUUID;
+      }
+
+      // Insert verified purchase rows into public.purchases
+      let purchasesSaved = 0;
+      for (const rec of records) {
+        const photoToPersist = storagePath || rec.photoUrl;
+        const enrichedRec: PurchaseRecord = {
+          ...rec,
+          invoiceNumber: rec.invoiceNumber || invoiceRef,
+          photoUrl: photoToPersist,
+        };
+        const { error: purErr } = await this.writePurchaseRow('insert', enrichedRec, photoToPersist);
+        if (!purErr || purErr.code === '23505') {
+          purchasesSaved++;
+        } else {
+          syncErrors.push(`purchases: ${purErr.message}`);
+        }
+      }
+
+      // Insert ONLY unique, trimmed material names into public.materials
+      const matRes = await this.syncUniqueMaterialNames(records.map((r) => r.item));
+      if (matRes.error) {
+        syncErrors.push(matRes.error);
+      }
+
+      if (syncErrors.length > 0) {
+        return {
+          success: false,
+          error: syncErrors.join(' | '),
+          storagePath,
+          invoiceId,
+          uniqueMaterialsInserted: matRes.insertedCount,
+          purchasesSaved,
+        };
+      }
+
+      return {
+        success: true,
+        storagePath,
+        invoiceId,
+        uniqueMaterialsInserted: matRes.insertedCount,
+        purchasesSaved,
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        error: err?.message || 'Supabase request failed.',
+        storagePath,
+        invoiceId,
+      };
+    }
+  }
+
+  /**
+   * Directly inserts a unique material name into public.materials
+   * and records the purchase row in public.purchases.
    */
   public async insertMaterial(materialData: {
     name: string;
@@ -479,10 +687,10 @@ class SupabaseService {
     unit?: string;
     gstRate?: number;
     isGSTInvoice?: boolean;
-    description?: string;
-    category?: string;
+    invoiceNumber?: string;
   }): Promise<{ success: boolean; data?: any; error?: string }> {
-    if (!materialData.name || !materialData.name.trim()) {
+    const cleanName = (materialData.name || '').replace(/\s+/g, ' ').trim();
+    if (!cleanName) {
       return { success: false, error: 'Material Description / Name is required.' };
     }
     if (materialData.price < 0) {
@@ -507,40 +715,15 @@ class SupabaseService {
     }
 
     try {
-      let ownerId: string | null = null;
-      try {
-        const { data: { user } } = await this.client.auth.getUser();
-        ownerId = user?.id || null;
-      } catch {
-        ownerId = null;
-      }
-
-      const { data: matRecord, error: matError } = await this.client
-        .from('materials')
-        .insert([
-          {
-            owner_id: ownerId,
-            sku,
-            name: materialData.name.trim(),
-            normalized_name: materialData.name.toLowerCase().trim(),
-            description: materialData.description || null,
-            default_unit: materialData.unit || "no's",
-            standard_price: materialData.price,
-            category: materialData.category || 'General',
-          },
-        ])
-        .select()
-        .single();
-
-      if (matError) {
-        console.error('[Supabase Insert Error]:', matError);
-        return { success: false, error: matError.message || 'Database error inserting material.' };
+      const matSync = await this.syncUniqueMaterialNames([cleanName]);
+      if (matSync.error) {
+        return { success: false, error: matSync.error };
       }
 
       const purchaseRecord: PurchaseRecord = {
         id: `pur-${Date.now()}`,
         date: new Date().toISOString().split('T')[0],
-        item: materialData.name.trim(),
+        item: cleanName,
         sku,
         vendor: materialData.vendor?.trim() || '',
         company: materialData.company?.trim() || '',
@@ -555,14 +738,12 @@ class SupabaseService {
         aiRecognized: false,
         confidenceAverage: 1.0,
         createdAt: new Date().toISOString(),
+        invoiceNumber: materialData.invoiceNumber?.trim() || undefined,
       };
 
-      const { error: purError } = await this.client
-        .from('purchases')
-        .insert([this.toDbPurchaseRow(purchaseRecord)]);
-
-      if (purError) {
-        console.warn('Notice: purchases sync secondary table:', purError.message);
+      const { error: purError } = await this.writePurchaseRow('insert', purchaseRecord);
+      if (purError && purError.code !== '23505') {
+        console.warn('Notice: purchases sync error:', purError.message);
       }
 
       const localPurchases = this.getLocalPurchases();
@@ -571,22 +752,22 @@ class SupabaseService {
         ...localPurchases.filter((p) => p.id !== purchaseRecord.id),
       ]);
 
-      return { success: true, data: matRecord };
+      return { success: true, data: { name: cleanName } };
     } catch (err: any) {
       return { success: false, error: err.message || 'Failed to connect to Supabase.' };
     }
   }
 
   /**
-   * Fetches materials from the Supabase 'materials' table
+   * Fetches unique material names from the Supabase 'materials' table
    */
   public async getMaterials(): Promise<any[]> {
     if (this.client) {
       try {
         const { data, error } = await this.client
           .from('materials')
-          .select('*')
-          .order('created_at', { ascending: false });
+          .select('id, name')
+          .order('name', { ascending: true });
 
         if (!error && data) {
           return data;
@@ -599,13 +780,13 @@ class SupabaseService {
   }
 
   /**
-   * Adds a purchase record to Supabase (purchases, materials, invoices, invoice_items) and local storage
+   * Adds a single purchase record to Supabase (purchases + unique name in materials)
+   * and local storage. For multi-line bills, use saveVerifiedBill() so only one invoice row is written.
    */
   public async addPurchase(
     record: PurchaseRecord,
     materialSource?: Material
   ): Promise<{ success: boolean; error?: string; storagePath?: string | null }> {
-    // 1. Save to local storage cache first for offline resilience
     const current = this.getLocalPurchases();
     const updated = [record, ...current.filter((r) => r.id !== record.id)];
     this.savePurchasesLocally(updated);
@@ -628,128 +809,27 @@ class SupabaseService {
         storagePath = candidatePhoto;
       }
 
-      let ownerId: string | null = null;
-      try {
-        const { data: { user } } = await this.client.auth.getUser();
-        ownerId = user?.id || null;
-      } catch {
-        ownerId = null;
-      }
-
       const photoToPersist = storagePath || record.photoUrl;
-      const dbRow = this.toDbPurchaseRow({
-        ...record,
-        photoUrl: photoToPersist,
-      });
-
       const syncErrors: string[] = [];
 
-      // A. Persist to public.purchases (snake_case columns)
       const { data: existingPur } = await this.client
         .from('purchases')
         .select('id')
         .eq('id', record.id)
         .maybeSingle();
 
-      if (!existingPur) {
-        let { error: purInsertErr } = await this.client.from('purchases').insert([dbRow]);
-        if (purInsertErr && /project/i.test(purInsertErr.message || '')) {
-          // Graceful fallback when project migration has not been applied yet on remote DB
-          const fallbackRow = this.toDbPurchaseRow({ ...record, photoUrl: photoToPersist }, false);
-          const retry = await this.client.from('purchases').insert([fallbackRow]);
-          purInsertErr = retry.error;
-        }
-        if (purInsertErr && purInsertErr.code !== '23505') {
-          syncErrors.push(`purchases: ${purInsertErr.message}`);
-        }
-      } else {
-        let { error: purUpdateErr } = await this.client
-          .from('purchases')
-          .update(dbRow)
-          .eq('id', record.id);
-        if (purUpdateErr && /project/i.test(purUpdateErr.message || '')) {
-          const fallbackRow = this.toDbPurchaseRow({ ...record, photoUrl: photoToPersist }, false);
-          const retry = await this.client.from('purchases').update(fallbackRow).eq('id', record.id);
-          purUpdateErr = retry.error;
-        }
-        if (purUpdateErr) {
-          console.warn('[Supabase Purchases Update Notice]:', purUpdateErr.message);
-        }
+      const writeRes = await this.writePurchaseRow(
+        existingPur ? 'update' : 'insert',
+        record,
+        photoToPersist
+      );
+      if (writeRes.error && writeRes.error.code !== '23505') {
+        syncErrors.push(`purchases: ${writeRes.error.message}`);
       }
 
-      // B. Persist to public.materials catalog (deduplicated by sku)
-      let materialId: string | null = null;
-      const matPayload = {
-        owner_id: ownerId,
-        sku: record.sku || `MAT-${record.id.slice(-6)}`,
-        name: (record.item || 'Material').trim(),
-        normalized_name: (record.item || 'Material').toLowerCase().trim(),
-        default_unit: record.unit || "no's",
-        standard_price: Number(record.unitPrice) || 0,
-      };
-
-      const { data: existingMat } = await this.client
-        .from('materials')
-        .select('id')
-        .eq('sku', matPayload.sku)
-        .maybeSingle();
-
-      if (!existingMat) {
-        const { data: insertedMat, error: matInsertErr } = await this.client
-          .from('materials')
-          .insert([matPayload])
-          .select('id')
-          .single();
-        if (matInsertErr) {
-          syncErrors.push(`materials: ${matInsertErr.message}`);
-        } else {
-          materialId = insertedMat?.id || null;
-        }
-      } else {
-        materialId = existingMat.id;
-        await this.client.from('materials').update(matPayload).eq('id', existingMat.id);
-      }
-
-      // C. Persist normalized invoice + invoice_items
-      const invoiceUUID = crypto.randomUUID();
-      const { error: invError } = await this.client.from('invoices').insert([
-        {
-          id: invoiceUUID,
-          owner_id: ownerId,
-          supplier_name: (record.vendor || 'Unknown Vendor').trim(),
-          invoice_number: record.invoiceNumber || materialSource?.invoiceNumber || `INV-${record.id.slice(-6)}`,
-          invoice_date: record.date || new Date().toISOString().split('T')[0],
-          currency: 'INR',
-          subtotal: Number(record.totalPrice) || 0,
-          tax_amount: Number(record.gstAmount) || 0,
-          total_amount: Number(record.netAmount) || 0,
-          storage_path: storagePath || record.photoUrl || null,
-          notes: materialSource?.notes || null,
-          extraction_status: 'confirmed',
-        },
-      ]);
-
-      if (invError) {
-        console.warn('[Supabase Invoices Notice]:', invError.message);
-      } else {
-        const { error: itemError } = await this.client.from('invoice_items').insert([
-          {
-            invoice_id: invoiceUUID,
-            material_id: materialId,
-            item_name: (record.item || 'Material').trim(),
-            description: materialSource?.notes || null,
-            quantity: Number(record.quantity) || 0,
-            unit: record.unit || "no's",
-            unit_price: Number(record.unitPrice) || 0,
-            tax_amount: Number(record.gstAmount) || 0,
-            line_total: Number(record.netAmount) || 0,
-            confidence_score: Number(record.confidenceAverage ?? 1.0),
-            review_status: 'confirmed',
-          },
-        ]);
-        if (itemError) {
-          console.warn('[Supabase Invoice Items Notice]:', itemError.message);
-        }
+      const matRes = await this.syncUniqueMaterialNames([record.item]);
+      if (matRes.error) {
+        syncErrors.push(matRes.error);
       }
 
       if (syncErrors.length > 0) {
@@ -763,7 +843,7 @@ class SupabaseService {
   }
 
   /**
-   * Updates an existing purchase & material record in Supabase
+   * Updates an existing purchase record in Supabase (ensuring any new name is added to materials)
    */
   public async updatePurchase(
     id: string,
@@ -776,29 +856,8 @@ class SupabaseService {
     if (!this.client) return { success: true };
 
     try {
-      const dbRow = this.toDbPurchaseRow(record);
-      let { error: purErr } = await this.client
-        .from('purchases')
-        .update(dbRow)
-        .eq('id', id);
-
-      if (purErr && /project/i.test(purErr.message || '')) {
-        const fallbackRow = this.toDbPurchaseRow(record, false);
-        const retry = await this.client.from('purchases').update(fallbackRow).eq('id', id);
-        purErr = retry.error;
-      }
-
-      if (record.sku) {
-        await this.client
-          .from('materials')
-          .update({
-            name: (record.item || 'Material').trim(),
-            normalized_name: (record.item || 'Material').toLowerCase().trim(),
-            default_unit: record.unit || "no's",
-            standard_price: Number(record.unitPrice) || 0,
-          })
-          .eq('sku', record.sku);
-      }
+      const { error: purErr } = await this.writePurchaseRow('update', { ...record, id });
+      await this.syncUniqueMaterialNames([record.item]);
 
       if (purErr) {
         return { success: false, error: purErr.message };
@@ -843,24 +902,32 @@ class SupabaseService {
         }
       }
 
+      // Ensure unique material names from all synced records exist in public.materials
+      if (missing.length > 0) {
+        const matRes = await this.syncUniqueMaterialNames(missing.map((r) => r.item));
+        if (matRes.error && !lastError) {
+          lastError = matRes.error;
+        }
+      }
+
       return { syncedCount, error: lastError };
     } catch (err: any) {
       return { syncedCount: 0, error: err?.message || 'Sync to Supabase failed.' };
     }
   }
 
-  public async deletePurchase(id: string, sku?: string): Promise<{ success: boolean; error?: string }> {
+  /**
+   * Deletes a single purchase row from public.purchases.
+   * Shared unique names in public.materials are intentionally preserved.
+   */
+  public async deletePurchase(id: string): Promise<{ success: boolean; error?: string }> {
     const current = this.getLocalPurchases();
     const filtered = current.filter((r) => r.id !== id);
     this.savePurchasesLocally(filtered);
 
     if (this.client) {
       try {
-        await this.client.from('invoice_items').delete().eq('id', id);
         const { error: purErr } = await this.client.from('purchases').delete().eq('id', id);
-        if (sku) {
-          await this.client.from('materials').delete().eq('sku', sku);
-        }
         if (purErr) {
           return { success: false, error: purErr.message };
         }
@@ -901,16 +968,14 @@ class SupabaseService {
 
   public getSupabaseSQLSchema(): string {
     return `-- ==============================================================================
--- PW Materials: Complete Supabase PostgreSQL Schema & Security Migration
--- Version: 20261021_init_materials_schema.sql
--- Description: Normalized schema for invoices, materials catalog, invoice items,
---              Row-Level Security (RLS) policies, indexes, and Storage bucket.
+-- PW Materials: 4-Table Supabase PostgreSQL Schema
+-- Tables: profiles, invoices, purchases, materials
 -- ==============================================================================
 
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
--- 1. Invoices Table: Stores invoice-level metadata
+-- 1. Invoices Table: Stores uploaded bill files and bill-level totals
 CREATE TABLE IF NOT EXISTS public.invoices (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   owner_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
@@ -930,40 +995,15 @@ CREATE TABLE IF NOT EXISTS public.invoices (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
 );
 
--- 2. Materials Table: Normalized Catalog of Materials/Items
+-- 2. Materials Table: Unique, trimmed material names ONLY
 CREATE TABLE IF NOT EXISTS public.materials (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  owner_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
-  sku TEXT,
   name TEXT NOT NULL,
-  normalized_name TEXT,
-  description TEXT,
-  default_unit TEXT DEFAULT 'Nos',
-  standard_price NUMERIC(12, 2) DEFAULT 0 CHECK (standard_price >= 0),
-  category TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
 );
 
--- 3. Invoice Items Table: Individual material line items
-CREATE TABLE IF NOT EXISTS public.invoice_items (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  invoice_id UUID NOT NULL REFERENCES public.invoices(id) ON DELETE CASCADE,
-  material_id UUID REFERENCES public.materials(id) ON DELETE SET NULL,
-  item_name TEXT NOT NULL,
-  description TEXT,
-  quantity NUMERIC(12, 3) NOT NULL DEFAULT 1 CHECK (quantity >= 0),
-  unit TEXT DEFAULT 'Nos',
-  unit_price NUMERIC(12, 2) NOT NULL DEFAULT 0 CHECK (unit_price >= 0),
-  tax_amount NUMERIC(12, 2) DEFAULT 0 CHECK (tax_amount >= 0),
-  line_total NUMERIC(12, 2) NOT NULL DEFAULT 0 CHECK (line_total >= 0),
-  confidence_score NUMERIC(4, 3) CHECK (confidence_score >= 0 AND confidence_score <= 1.0),
-  review_status TEXT NOT NULL DEFAULT 'confirmed' CHECK (review_status IN ('draft', 'confirmed', 'rejected')),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
-);
-
--- 4. Purchases Table (Backward Compatibility)
+-- 3. Purchases Table: Verified line entries (vendor, date, qty, rate, amount, invoice ref)
 CREATE TABLE IF NOT EXISTS public.purchases (
   id TEXT PRIMARY KEY,
   date DATE NOT NULL DEFAULT CURRENT_DATE,
@@ -971,8 +1011,10 @@ CREATE TABLE IF NOT EXISTS public.purchases (
   sku TEXT,
   vendor TEXT NOT NULL,
   company TEXT,
+  project TEXT,
+  invoice_number TEXT,
   quantity NUMERIC NOT NULL DEFAULT 1 CHECK (quantity >= 0),
-  unit TEXT DEFAULT 'Nos',
+  unit TEXT DEFAULT 'no''s',
   unit_price NUMERIC NOT NULL DEFAULT 0 CHECK (unit_price >= 0),
   total_price NUMERIC NOT NULL DEFAULT 0 CHECK (total_price >= 0),
   gst_rate NUMERIC DEFAULT 18,
@@ -988,18 +1030,15 @@ CREATE TABLE IF NOT EXISTS public.purchases (
 -- Indexes
 CREATE INDEX IF NOT EXISTS idx_invoices_date ON public.invoices(invoice_date DESC);
 CREATE INDEX IF NOT EXISTS idx_invoices_supplier ON public.invoices(supplier_name);
-CREATE INDEX IF NOT EXISTS idx_invoice_items_invoice ON public.invoice_items(invoice_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_materials_unique_lower_name ON public.materials (LOWER(TRIM(name)));
 
 -- Row Level Security
 ALTER TABLE public.invoices ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.materials ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.invoice_items ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.purchases ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "Allow select invoices" ON public.invoices FOR SELECT USING (true);
 CREATE POLICY "Allow insert invoices" ON public.invoices FOR INSERT WITH CHECK (true);
-CREATE POLICY "Allow select items" ON public.invoice_items FOR SELECT USING (true);
-CREATE POLICY "Allow insert items" ON public.invoice_items FOR INSERT WITH CHECK (true);
 CREATE POLICY "Allow select materials" ON public.materials FOR SELECT USING (true);
 CREATE POLICY "Allow insert materials" ON public.materials FOR INSERT WITH CHECK (true);
 CREATE POLICY "Allow select purchases" ON public.purchases FOR SELECT USING (true);

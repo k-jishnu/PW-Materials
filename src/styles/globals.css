@@ -655,8 +655,8 @@ select option:focus {
 .header-brand-pill {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 12px;
+  gap: 6px;
+  padding: 5px 10px;
   border-radius: var(--radius-sm);
   background: var(--accent-lime);
   border: 2px solid var(--color-border);
@@ -1422,6 +1422,7 @@ select option:focus {
     text-transform: uppercase;
     color: var(--text-primary);
     cursor: pointer;
+    white-space: nowrap;
   }
 }
 

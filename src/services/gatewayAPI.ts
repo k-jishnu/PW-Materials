@@ -152,19 +152,16 @@ export class GatewayAPI {
     const isMaterialPhoto = structured.document_type === 'material_photo';
     
     // For material photos: vendor = product brand/manufacturer extracted from image
-    // For invoices: vendor = supplier/vendor company from invoice
+    // For invoices/receipts: vendor = shop/supplier name from invoice header
     const vendorName = isMaterialPhoto
-      ? (structured.vendor ?? null)  // only the product brand, never fall back to supplier_name
-      : (structured.vendor !== undefined ? structured.vendor : (structured.supplier_name ?? null));
-    
+      ? (structured.vendor ?? null)
+      : (structured.supplier_name || structured.vendor || null);
+
     const quantityVal = structured.quantity !== undefined ? structured.quantity : (firstItem?.quantity ?? null);
     const gstRateVal = structured.gst_tax !== undefined ? structured.gst_tax : null;
     const isGST = gstRateVal !== null ? (gstRateVal > 0) : ((firstItem?.tax_amount ?? 0) > 0 || (structured.tax_amount ?? 0) > 0);
-    
-    // Unit: prefer top-level unit, then first line item unit, then default based on doc type
-    const unitVal = (firstItem?.unit && firstItem.unit !== 'Nos' && firstItem.unit !== 'nos')
-      ? firstItem.unit
-      : 'nos';
+
+    const unitVal = firstItem?.unit || "no's";
 
     return {
       documentType: structured.document_type,
@@ -187,9 +184,6 @@ export class GatewayAPI {
         confidence: gstRateVal !== null ? 0.9 : 0.0,
       },
       company: {
-        // For material photos: company is the product brand/manufacturer (same as vendor)
-        // For invoices: company is the company_ref from the document
-        // Never auto-set to 'PW' here — the UI handles the PW company separately
         name: structured.company_ref || '',
         confidence: structured.company_ref ? 0.95 : 0.0,
       },
@@ -204,6 +198,9 @@ export class GatewayAPI {
       subtotal: structured.subtotal ?? undefined,
       taxAmount: structured.tax_amount ?? undefined,
       totalAmount: structured.total_amount ?? undefined,
+      computedLineSum: structured.computed_line_sum ?? undefined,
+      totalMismatch: Boolean(structured.total_mismatch),
+      totalDifference: structured.total_difference ?? undefined,
       notes: structured.notes || undefined,
       rawText: structured.rawText || JSON.stringify(structured, null, 2),
       allLineItems: structured.line_items ? structured.line_items.map((li) => ({

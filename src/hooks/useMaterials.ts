@@ -4,7 +4,7 @@
 // PHASE 2 FIX + SUPABASE LIVE SYNC:
 // - AI Recognition populates Review Modal ONLY.
 // - Confirmed records persist in both localStorage (offline resilience)
-//   and Supabase PostgreSQL (purchases, materials, invoices, invoice_items).
+//   and Supabase PostgreSQL (invoices, purchases, materials).
 // - Existing local-only records auto-sync up to Supabase once authenticated.
 // ============================================================
 
@@ -28,6 +28,7 @@ export interface DbSyncStatus {
   isSyncing: boolean;
   connected: boolean;
   configured: boolean;
+  remoteInvoicesCount: number;
   remotePurchasesCount: number;
   remoteMaterialsCount: number;
   lastSyncedAt: string | null;
@@ -126,6 +127,7 @@ export const useMaterials = (options?: UseMaterialsOptions) => {
     isSyncing: false,
     connected: false,
     configured: Boolean(supabaseService.getClient()),
+    remoteInvoicesCount: 0,
     remotePurchasesCount: 0,
     remoteMaterialsCount: 0,
     lastSyncedAt: null,
@@ -212,6 +214,7 @@ export const useMaterials = (options?: UseMaterialsOptions) => {
           isSyncing: false,
           configured: stats.configured,
           connected: stats.connected,
+          remoteInvoicesCount: stats.invoicesCount,
           remotePurchasesCount: stats.purchasesCount,
           remoteMaterialsCount: stats.materialsCount,
           lastSyncedAt: new Date().toISOString(),
@@ -243,12 +246,22 @@ export const useMaterials = (options?: UseMaterialsOptions) => {
   }, [canSyncCloud, syncIdentityKey, syncWithSupabase]);
 
   // ---------------------------------------------------------------------------
-  // Confirm and save items from the Review Form (Single or Multi-item)
+  // Submit verified items from the Review Form (1 invoice, N purchases, unique names in materials)
   // ---------------------------------------------------------------------------
   const confirmMaterials = useCallback(
-    async (itemsData: ReviewItemData[]) => {
+    async (
+      itemsData: ReviewItemData[],
+      billMeta?: {
+        extractedGrandTotal?: number | null;
+        extractedSubtotal?: number | null;
+        extractedTaxAmount?: number | null;
+        notes?: string;
+        documentType?: 'material_photo' | 'invoice' | 'receipt' | 'unknown';
+      }
+    ) => {
       const addedRecords: PurchaseRecord[] = [];
       let dbErrorMessage: string | null = null;
+      let syncedToCloud = false;
 
       // Save photo to IndexedDB once if it's a data URL
       let persistentPhotoRef: string | undefined = undefined;
@@ -307,24 +320,24 @@ export const useMaterials = (options?: UseMaterialsOptions) => {
         }
         addedRecords.push(savedRec);
         onPurchaseAdded?.(savedRec);
+      }
 
-        // Push immediately to Supabase PostgreSQL
-        if (supabaseService.getClient()) {
-          const matSource: Material = {
-            ...mapPurchaseToMaterial(savedRec),
-            photoUrl: rawPhotoDataUrl || effectivePhoto,
-            invoiceNumber: itemData.invoiceNumber,
-          };
-          const dbRes = await supabaseService.addPurchase(savedRec, matSource);
-          if (dbRes.success) {
-            markIdsSynced([savedRec.id]);
-            if (dbRes.storagePath && !savedRec.photoUrl?.startsWith('idb://')) {
-              savedRec.photoUrl = dbRes.storagePath;
-              updatePurchase(savedRec.id, { photoUrl: dbRes.storagePath });
+      // Persist once to Supabase strictly across invoices (1 row), purchases (N rows), materials (unique names only)
+      if (supabaseService.getClient() && addedRecords.length > 0) {
+        const billRes = await supabaseService.saveVerifiedBill(addedRecords, rawPhotoDataUrl, billMeta);
+        if (billRes.success) {
+          syncedToCloud = true;
+          markIdsSynced(addedRecords.map((r) => r.id));
+          if (billRes.storagePath) {
+            for (const rec of addedRecords) {
+              if (!rec.photoUrl?.startsWith('idb://')) {
+                rec.photoUrl = billRes.storagePath;
+                updatePurchase(rec.id, { photoUrl: billRes.storagePath });
+              }
             }
-          } else if (dbRes.error) {
-            dbErrorMessage = dbRes.error;
           }
+        } else if (billRes.error) {
+          dbErrorMessage = billRes.error;
         }
       }
 
@@ -335,6 +348,7 @@ export const useMaterials = (options?: UseMaterialsOptions) => {
           ...prev,
           configured: stats.configured,
           connected: stats.connected,
+          remoteInvoicesCount: stats.invoicesCount,
           remotePurchasesCount: stats.purchasesCount,
           remoteMaterialsCount: stats.materialsCount,
           lastSyncedAt: new Date().toISOString(),
@@ -349,6 +363,7 @@ export const useMaterials = (options?: UseMaterialsOptions) => {
       return {
         success: true,
         count: addedRecords.length,
+        syncedToCloud,
         dbWarning: dbErrorMessage || undefined,
       };
     },
@@ -503,12 +518,13 @@ export const useMaterials = (options?: UseMaterialsOptions) => {
       refreshSavedMaterials();
 
       if (supabaseService.getClient()) {
-        const delRes = await supabaseService.deletePurchase(id, target?.sku);
+        const delRes = await supabaseService.deletePurchase(id);
         const stats = await supabaseService.getDatabaseStats();
         setDbSyncStatus((prev) => ({
           ...prev,
           configured: stats.configured,
           connected: stats.connected,
+          remoteInvoicesCount: stats.invoicesCount,
           remotePurchasesCount: stats.purchasesCount,
           remoteMaterialsCount: stats.materialsCount,
           lastSyncedAt: new Date().toISOString(),

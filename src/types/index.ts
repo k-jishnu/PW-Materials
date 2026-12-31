@@ -55,6 +55,9 @@ export interface MaterialRecognitionResult {
   subtotal?: number | null;
   taxAmount?: number | null;
   totalAmount?: number | null;
+  computedLineSum?: number | null;
+  totalMismatch?: boolean;
+  totalDifference?: number | null;
   notes?: string;
   rawText: string;
   allLineItems?: ExtractedLineItemData[];
@@ -151,35 +154,11 @@ export interface InvoiceEntity {
   updated_at: string;
 }
 
-export interface InvoiceItemEntity {
-  id: string;
-  invoice_id: string;
-  material_id?: string | null;
-  item_name: string;
-  description?: string | null;
-  quantity: number;
-  unit: string;
-  unit_price: number;
-  tax_amount?: number | null;
-  line_total: number;
-  confidence_score?: number | null;
-  review_status: 'draft' | 'confirmed' | 'rejected';
-  created_at: string;
-  updated_at: string;
-}
-
 export interface CatalogMaterialEntity {
   id: string;
-  owner_id?: string | null;
-  sku: string;
   name: string;
-  normalized_name?: string | null;
-  description?: string | null;
-  default_unit?: string | null;
-  standard_price: number;
-  category?: string | null;
-  created_at: string;
-  updated_at: string;
+  created_at?: string;
+  updated_at?: string;
 }
 
 export interface GatewayConfig {
@@ -222,6 +201,8 @@ export interface UserProfile {
   email: string;
   full_name: string;
   mobile_number?: string | null;
+  mobile_verified?: boolean | null;
+  mobile_verified_at?: string | null;
   role: UserRole;
   approval_status: ApprovalStatus;
   auth_provider?: string;
@@ -231,16 +212,4 @@ export interface UserProfile {
   approved_at?: string | null;
   approved_by?: string | null;
   last_login_at?: string | null;
-}
-
-export interface AuditLogEntry {
-  id: string;
-  actor_id?: string | null;
-  actor_email?: string | null;
-  action: string;
-  target_id?: string | null;
-  target_type?: string | null;
-  details?: Record<string, any>;
-  ip_address?: string | null;
-  created_at: string;
 }

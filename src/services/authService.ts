@@ -5,11 +5,10 @@
 // - Automatic user profile retrieval and session change tracking
 // - Password reset requests and updates
 // - Admin approval operations (approve, reject, update role, fetch pending/approved)
-// - Audit log recording
 //
 
 import { supabaseService } from './supabaseClient';
-import { UserProfile, UserRole, ApprovalStatus, AuditLogEntry } from '@/types';
+import { UserProfile, UserRole, ApprovalStatus } from '@/types';
 
 export const ROOT_ADMIN_EMAILS = [
   'jithendra.jishnu2005@gmail.com',
@@ -220,26 +219,6 @@ class AuthService {
       if (insertError) {
         console.warn('Could not insert profile into Supabase profiles table:', insertError.message);
         return fallbackProfile;
-      }
-
-      // Record registration in audit logs (non-blocking)
-      try {
-        await client.from('audit_logs').insert({
-          actor_id: user.id,
-          actor_email: user.email,
-          action: 'USER_REGISTERED',
-          target_id: user.id,
-          target_type: 'user',
-          details: {
-            auth_provider: provider,
-            registration_method: provider,
-            email: user.email,
-            approval_status: expectedStatus,
-            role: expectedRole,
-          },
-        });
-      } catch {
-        // Non-blocking
       }
 
       return (inserted || fallbackProfile) as UserProfile;
@@ -586,11 +565,16 @@ class AuthService {
   }
 
   /**
-   * Update the current user's display profile (Full Name & Mobile Number) in public.profiles
+   * Update the current user's display profile (Full Name, Mobile Number & verification state) in public.profiles
    */
   public async updateOwnProfile(
     userId: string,
-    updates: { full_name: string; mobile_number: string }
+    updates: {
+      full_name: string;
+      mobile_number: string;
+      mobile_verified?: boolean;
+      mobile_verified_at?: string | null;
+    }
   ): Promise<UserProfile | null> {
     const client = supabaseService.getClient();
     if (!client) {
@@ -599,16 +583,44 @@ class AuthService {
 
     const cleanName = updates.full_name.trim();
     const cleanMobile = updates.mobile_number.trim();
+    const verified = Boolean(cleanMobile && updates.mobile_verified);
+    const verifiedAt = verified ? updates.mobile_verified_at || new Date().toISOString() : null;
 
-    const { data, error } = await client
+    let data: any = null;
+    let error: any = null;
+
+    const primaryRes = await client
       .from('profiles')
       .update({
         full_name: cleanName,
         mobile_number: cleanMobile,
+        mobile_verified: verified,
+        mobile_verified_at: verifiedAt,
       })
       .eq('id', userId)
       .select()
       .maybeSingle();
+
+    data = primaryRes.data;
+    error = primaryRes.error;
+
+    // Graceful fallback if the 20261231_phone_verification.sql migration hasn't been applied yet
+    if (
+      error &&
+      /mobile_verified/i.test(String(error.message || ''))
+    ) {
+      const fallbackRes = await client
+        .from('profiles')
+        .update({
+          full_name: cleanName,
+          mobile_number: cleanMobile,
+        })
+        .eq('id', userId)
+        .select()
+        .maybeSingle();
+      data = fallbackRes.data;
+      error = fallbackRes.error;
+    }
 
     if (error) {
       throw error;
@@ -622,6 +634,8 @@ class AuthService {
           name: cleanName,
           mobile_number: cleanMobile,
           phone: cleanMobile,
+          mobile_verified: verified,
+          mobile_verified_at: verifiedAt,
         },
       });
     } catch {
@@ -634,32 +648,11 @@ class AuthService {
       );
     }
 
-    return data as UserProfile;
-  }
-
-  /**
-   * Record an account deletion request in public.audit_logs
-   */
-  public async requestAccountDeletion(userId: string, email: string) {
-    const client = supabaseService.getClient();
-    if (!client) {
-      throw new Error('Supabase client is not connected.');
-    }
-
-    const { error } = await client.from('audit_logs').insert({
-      actor_id: userId,
-      actor_email: email,
-      action: 'ACCOUNT_DELETION_REQUESTED',
-      target_id: userId,
-      target_type: 'user',
-      details: {
-        requested_at: new Date().toISOString(),
-        email,
-      },
-    });
-
-    if (error) throw error;
-    return true;
+    return {
+      ...(data as UserProfile),
+      mobile_verified: verified,
+      mobile_verified_at: verifiedAt,
+    };
   }
 
   /**
@@ -800,26 +793,6 @@ class AuthService {
       return true;
     }
     return data;
-  }
-
-  /**
-   * Fetch audit logs (Admin only)
-   */
-  public async getAuditLogs(): Promise<AuditLogEntry[]> {
-    const client = supabaseService.getClient();
-    if (!client) return [];
-
-    const { data, error } = await client
-      .from('audit_logs')
-      .select('*')
-      .order('created_at', { ascending: false })
-      .limit(100);
-
-    if (error) {
-      console.warn('getAuditLogs warning:', error.message);
-      return [];
-    }
-    return (data || []) as AuditLogEntry[];
   }
 }
 

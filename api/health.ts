@@ -4,6 +4,7 @@
 export default function handler(req: any, res: any) {
   const geminiConfigured = Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim());
   const openaiConfigured = Boolean(process.env.OPENAI_API_KEY && process.env.OPENAI_API_KEY.trim());
+  const smsConfigured = Boolean(process.env.TEXTBEE_API_KEY && process.env.TEXTBEE_API_KEY.trim());
 
   const data = {
     status: 'ok',
@@ -11,6 +12,10 @@ export default function handler(req: any, res: any) {
     aiProviders: {
       gemini: { configured: geminiConfigured, model: process.env.GEMINI_MODEL || 'gemini-3.5-flash' },
       openai: { configured: openaiConfigured, model: process.env.OPENAI_MODEL || 'gpt-4o-mini' },
+    },
+    sms: {
+      configured: smsConfigured,
+      provider: 'textbee',
     },
   };
 

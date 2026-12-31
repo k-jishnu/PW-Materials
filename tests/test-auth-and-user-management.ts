@@ -90,7 +90,7 @@ assert(adminContent.includes('handleReject'), 'Admin page has user rejection act
 assert(adminContent.includes('handleRoleChange'), 'Admin page allows role updates');
 assert(adminContent.includes('handleSuspend') && adminContent.includes('handleReactivate'), 'Admin page allows user suspension/reactivation');
 assert(adminContent.includes('Mobile Number'), 'Admin page table displays mobile number');
-assert(adminContent.includes('Audit Logs'), 'Admin page displays audit logs');
+assert(!adminContent.includes('Audit Logs') && !adminContent.includes('getAuditLogs'), 'Admin page no longer references deleted audit_logs');
 assert(adminContent.includes('confirmModal'), 'Admin page requires confirmation for sensitive actions');
 
 // 5. VERIFY DATABASE MIGRATION & RLS POLICIES
@@ -110,21 +110,28 @@ assert(migrationContent.includes('admin_approve_user'), 'Includes secure admin_a
 assert(migrationContent.includes('admin_set_user_status'), 'Includes secure admin_set_user_status security definer function');
 assert(migrationContent.includes('admin_update_user_role'), 'Includes secure admin_update_user_role security definer function');
 assert(migrationContent.includes('ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY'), 'Enables RLS on profiles');
-assert(migrationContent.includes('ALTER TABLE public.audit_logs ENABLE ROW LEVEL SECURITY'), 'Enables RLS on audit_logs');
 assert(migrationContent.includes('Approved users can read materials'), 'Enforces RLS so only approved users can read company materials');
 
-// 6. VERIFY ROOT ADMIN BOOTSTRAP SCRIPT
-console.log('\n--- 6. ROOT ADMIN BOOTSTRAP SCRIPT ---');
+// 6. VERIFY 4-TABLE ALIGNMENT MIGRATION
+console.log('\n--- 6. 4-TABLE ALIGNMENT MIGRATION ---');
+const alignMigrationPath = path.resolve('supabase/migrations/20261231_align_four_table_schema.sql');
+assert(fs.existsSync(alignMigrationPath), '20261231_align_four_table_schema.sql exists');
+const alignContent = fs.readFileSync(alignMigrationPath, 'utf8');
+assert(alignContent.includes('DROP TABLE IF EXISTS public.invoice_items'), 'Drops deleted invoice_items table');
+assert(alignContent.includes('DROP TABLE IF EXISTS public.audit_logs'), 'Drops deleted audit_logs table');
+assert(alignContent.includes('idx_materials_unique_lower_name'), 'Adds unique case-insensitive index on materials(name)');
+
+// 7. VERIFY ROOT ADMIN BOOTSTRAP SCRIPT
+console.log('\n--- 7. ROOT ADMIN BOOTSTRAP SCRIPT ---');
 const bootstrapPath = path.resolve('supabase/migrations/bootstrap_root_admin.sql');
 assert(fs.existsSync(bootstrapPath), 'bootstrap_root_admin.sql bootstrap script exists');
 
 const bootstrapContent = fs.readFileSync(bootstrapPath, 'utf8');
 assert(bootstrapContent.includes("'ROOT_ADMIN'"), 'Bootstrap sets role to ROOT_ADMIN');
 assert(bootstrapContent.includes("'APPROVED'"), 'Bootstrap sets approval_status to APPROVED');
-assert(bootstrapContent.includes('ROOT_ADMIN_BOOTSTRAP'), 'Bootstrap logs action into audit_logs');
 
-// 7. VERIFY PRESERVATION OF EXISTING MATERIAL SCHEMA
-console.log('\n--- 7. PRESERVATION OF EXISTING DATA SCHEMA ---');
+// 8. VERIFY PRESERVATION OF EXISTING MATERIAL SCHEMA
+console.log('\n--- 8. PRESERVATION OF EXISTING DATA SCHEMA ---');
 const initSchemaPath = path.resolve('supabase/migrations/20261021_init_materials_schema.sql');
 assert(fs.existsSync(initSchemaPath), 'Original materials schema preserved');
 

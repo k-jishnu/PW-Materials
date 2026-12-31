@@ -59,13 +59,6 @@ export const Header: React.FC<HeaderProps> = ({
 
   const displayEmail = user?.email || profile?.email || 'Local mode';
   const avatarInitial = (displayName || displayEmail || 'U').trim().charAt(0).toUpperCase() || 'U';
-  const shortHandle =
-    (displayName && displayName !== 'User'
-      ? displayName.trim().split(/\s+/)[0]
-      : displayEmail.split('@')[0] || 'User'
-    )
-      .slice(0, 11)
-      .toUpperCase();
   const displayRole = isAuthenticated ? (profile?.role || role || 'VIEWER') : 'LOCAL';
 
   const handleOpenAccount = () => {
@@ -122,15 +115,16 @@ export const Header: React.FC<HeaderProps> = ({
           onClick={() => onNavigate('/capture')}
           className="header-brand-pill"
           aria-label="PW Materials Home"
+          style={{ padding: '5px 10px', gap: '6px' }}
         >
           <img
-            src="/assets/aistudio/pwelc_logo_d0991148.png"
+            src="/assets/aistudio/pwelc_logo_transparent.png"
             alt="PW Logo"
             style={{
-              width: '22px',
-              height: '22px',
-              borderRadius: '2px',
+              width: '24px',
+              height: '24px',
               objectFit: 'contain',
+              background: 'transparent',
               flexShrink: 0,
               display: 'block',
             }}
@@ -211,7 +205,7 @@ export const Header: React.FC<HeaderProps> = ({
           )}
         </nav>
 
-        {/* Right: Split Bento User Emblem + Handle/Role + Lime Chevron Cap */}
+        {/* Right: Solid-Color Avatar Badge + Chevron Dropdown (No duplicate letter text) */}
         <div className="header-user-wrapper" ref={menuRef}>
           <button
             type="button"
@@ -223,14 +217,8 @@ export const Header: React.FC<HeaderProps> = ({
             aria-label="Account menu"
             aria-expanded={menuOpen}
           >
-            <span className="header-user-main">
-              <BentoUserAvatar initial={avatarInitial} role={displayRole} size={28} />
-              <span className="header-user-meta">
-                <span className="header-user-handle">{shortHandle}</span>
-                <span className="header-user-role-pill" style={{ background: roleBadgeBackground }}>
-                  {displayRole}
-                </span>
-              </span>
+            <span className="header-user-main" style={{ padding: '4px 6px' }}>
+              <BentoUserAvatar initial={avatarInitial} role={displayRole} size={26} />
             </span>
             <span className="header-user-chevron-box">
               <ChevronDown

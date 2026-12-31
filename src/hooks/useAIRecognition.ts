@@ -108,7 +108,7 @@ export const useAIRecognition = () => {
       const startTime = performance.now();
 
       try {
-        const cachePrompt = 'extract-material-v2';
+        const cachePrompt = 'extract-material-v3';
         // 1. Check instant cache first
         const cached = recognitionCache.get(imageBase64, cachePrompt);
         if (cached) {

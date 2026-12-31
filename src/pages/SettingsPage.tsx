@@ -24,7 +24,6 @@ import {
   ShieldCheck,
   Users,
   ChevronRight,
-  ArrowLeft,
   Edit3,
   KeyRound,
   LogOut,
@@ -38,6 +37,11 @@ import { useAuth } from '@/hooks/useAuth';
 import { authService } from '@/services/authService';
 import { supabaseService } from '@/services/supabaseClient';
 import { preferencesService } from '@/services/preferencesService';
+import {
+  normalizeIndianPhoneNumber,
+  requestPhoneVerificationOtp,
+  verifyPhoneVerificationOtp,
+} from '@/services/smsService';
 import { DbSyncStatus } from '@/hooks/useMaterials';
 import { BentoUserAvatar } from '@/components/Layout/BentoUserAvatar';
 import { useToast } from '@/components/Toast/ToastContext';
@@ -77,6 +81,19 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [editFullName, setEditFullName] = useState<string>('');
   const [editMobile, setEditMobile] = useState<string>('');
   const [isSavingProfile, setIsSavingProfile] = useState<boolean>(false);
+
+  // Phone verification (SMS OTP) state inside Edit Profile
+  const [otpChallengeToken, setOtpChallengeToken] = useState<string>('');
+  const [otpRecipient, setOtpRecipient] = useState<string>('');
+  const [otpCode, setOtpCode] = useState<string>('');
+  const [otpExpiresAt, setOtpExpiresAt] = useState<number | null>(null);
+  const [otpCooldownSec, setOtpCooldownSec] = useState<number>(0);
+  const [isSendingOtp, setIsSendingOtp] = useState<boolean>(false);
+  const [isVerifyingOtp, setIsVerifyingOtp] = useState<boolean>(false);
+  const [otpError, setOtpError] = useState<string>('');
+  const [otpStatusMsg, setOtpStatusMsg] = useState<string>('');
+  const [verifiedPhoneInSession, setVerifiedPhoneInSession] = useState<string>('');
+  const [verifiedAtInSession, setVerifiedAtInSession] = useState<string | null>(null);
 
   // Change / Reset Password state
   const [isPasswordPanelOpen, setIsPasswordPanelOpen] = useState<boolean>(false);
@@ -176,6 +193,26 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     setEditMobile(profile?.mobile_number || user?.user_metadata?.mobile_number || '');
   }, [profile, user]);
 
+  useEffect(() => {
+    if (otpCooldownSec <= 0) return;
+    const timer = setInterval(() => {
+      setOtpCooldownSec((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [otpCooldownSec]);
+
+  const resetOtpState = () => {
+    setOtpChallengeToken('');
+    setOtpRecipient('');
+    setOtpCode('');
+    setOtpExpiresAt(null);
+    setOtpError('');
+    setOtpStatusMsg('');
+    setVerifiedPhoneInSession('');
+    setVerifiedAtInSession(null);
+    setOtpCooldownSec(0);
+  };
+
   const handleSelectSection = (section: SettingsSection) => {
     setActiveSubTab(section);
     setMobileDetailOpen(true);
@@ -226,6 +263,132 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     }
   };
 
+  const savedMobileRaw = profile?.mobile_number || user?.user_metadata?.mobile_number || '';
+  const savedMobileNormalized = normalizeIndianPhoneNumber(savedMobileRaw);
+  const isSavedMobileVerified = Boolean(
+    savedMobileNormalized &&
+      (profile?.mobile_verified === true ||
+        (profile?.mobile_verified == null &&
+          user?.user_metadata?.mobile_verified === true &&
+          normalizeIndianPhoneNumber(String(user?.user_metadata?.mobile_number || '')) === savedMobileNormalized))
+  );
+
+  const trimmedEditMobile = editMobile.trim();
+  const normalizedEditMobile = trimmedEditMobile ? normalizeIndianPhoneNumber(trimmedEditMobile) : null;
+  const isAlreadyVerifiedSavedPhone = Boolean(
+    normalizedEditMobile && isSavedMobileVerified && normalizedEditMobile === savedMobileNormalized
+  );
+  const isVerifiedInCurrentEdit = Boolean(
+    normalizedEditMobile && verifiedPhoneInSession === normalizedEditMobile
+  );
+  const isPhoneVerifiedForSave = !trimmedEditMobile || isAlreadyVerifiedSavedPhone || isVerifiedInCurrentEdit;
+  const needsPhoneVerification = Boolean(
+    trimmedEditMobile && !isAlreadyVerifiedSavedPhone && !isVerifiedInCurrentEdit
+  );
+
+  const handleEditMobileChange = (nextValue: string) => {
+    setEditMobile(nextValue);
+    setOtpError('');
+    setOtpStatusMsg('');
+    const nextNormalized = nextValue.trim() ? normalizeIndianPhoneNumber(nextValue) : null;
+    if (!nextNormalized || nextNormalized !== otpRecipient) {
+      setOtpChallengeToken('');
+      setOtpRecipient('');
+      setOtpCode('');
+      setOtpExpiresAt(null);
+    }
+    if (!nextNormalized || nextNormalized !== verifiedPhoneInSession) {
+      setVerifiedPhoneInSession('');
+      setVerifiedAtInSession(null);
+    }
+  };
+
+  const handleCancelEditProfile = () => {
+    setIsEditingProfile(false);
+    resetOtpState();
+    setEditFullName(
+      profile?.full_name ||
+        user?.user_metadata?.full_name ||
+        user?.user_metadata?.name ||
+        ''
+    );
+    setEditMobile(savedMobileRaw);
+  };
+
+  const handleSendPhoneOtp = async () => {
+    if (!normalizedEditMobile) {
+      const msg = 'Enter a valid 10-digit Indian mobile number (+91XXXXXXXXXX).';
+      setOtpError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+
+    setIsSendingOtp(true);
+    setOtpError('');
+    setOtpStatusMsg('');
+    try {
+      const result = await requestPhoneVerificationOtp(normalizedEditMobile);
+      if (!result.success || !result.challengeToken) {
+        if (result.cooldownSeconds && result.cooldownSeconds > 0) {
+          setOtpCooldownSec(result.cooldownSeconds);
+        }
+        const msg = result.error || 'Could not send verification SMS. Please try again.';
+        setOtpError(msg);
+        showToast(msg, 'error');
+        return;
+      }
+
+      setOtpChallengeToken(result.challengeToken);
+      setOtpRecipient(result.recipient || normalizedEditMobile);
+      setOtpExpiresAt(result.expiresAt || Date.now() + 5 * 60 * 1000);
+      setOtpCode('');
+      setOtpCooldownSec(result.cooldownSeconds ?? 60);
+      setOtpStatusMsg(`6-digit code sent to ${result.recipient || normalizedEditMobile}. Valid for 5 minutes.`);
+      showToast(`OTP sent to ${result.recipient || normalizedEditMobile}.`, 'success');
+    } finally {
+      setIsSendingOtp(false);
+    }
+  };
+
+  const handleVerifyPhoneOtp = async () => {
+    if (!normalizedEditMobile || !otpChallengeToken) {
+      setOtpError('Request an OTP first.');
+      return;
+    }
+    const cleanCode = otpCode.replace(/\D/g, '').slice(0, 6);
+    if (cleanCode.length !== 6) {
+      setOtpError('Enter the 6-digit code sent to your phone.');
+      return;
+    }
+
+    setIsVerifyingOtp(true);
+    setOtpError('');
+    try {
+      const result = await verifyPhoneVerificationOtp({
+        phoneNumber: normalizedEditMobile,
+        code: cleanCode,
+        challengeToken: otpChallengeToken,
+      });
+      if (!result.success || !result.verified) {
+        const msg = result.error || 'Invalid or expired verification code.';
+        setOtpError(msg);
+        showToast(msg, 'error');
+        return;
+      }
+
+      const verifiedNumber = result.recipient || normalizedEditMobile;
+      setVerifiedPhoneInSession(verifiedNumber);
+      setVerifiedAtInSession(result.verifiedAt || new Date().toISOString());
+      setOtpChallengeToken('');
+      setOtpCode('');
+      setOtpExpiresAt(null);
+      setOtpStatusMsg(`Phone number ${verifiedNumber} verified. Click Save Changes to update your profile.`);
+      showToast('Phone number verified!', 'success');
+    } finally {
+      setIsVerifyingOtp(false);
+    }
+  };
+
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editFullName.trim()) {
@@ -236,16 +399,44 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       showToast('Sign in with a cloud account to save profile edits.', 'info');
       return;
     }
+    if (trimmedEditMobile && !normalizedEditMobile) {
+      const msg = 'Enter a valid 10-digit Indian mobile number (+91XXXXXXXXXX).';
+      setOtpError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    if (needsPhoneVerification) {
+      const msg = 'Please verify your mobile number via SMS OTP before saving.';
+      setOtpError(msg);
+      showToast(msg, 'error');
+      return;
+    }
 
     setIsSavingProfile(true);
     try {
+      const finalMobile = normalizedEditMobile || '';
+      const finalVerified = Boolean(finalMobile && isPhoneVerifiedForSave);
+      const finalVerifiedAt = finalVerified
+        ? isVerifiedInCurrentEdit
+          ? verifiedAtInSession
+          : profile?.mobile_verified_at || user?.user_metadata?.mobile_verified_at || new Date().toISOString()
+        : null;
+
       await authService.updateOwnProfile(user.id, {
         full_name: editFullName,
-        mobile_number: editMobile,
+        mobile_number: finalMobile,
+        mobile_verified: finalVerified,
+        mobile_verified_at: finalVerifiedAt,
       });
       await refreshProfile();
       setIsEditingProfile(false);
-      showToast('Profile updated successfully.', 'success');
+      resetOtpState();
+      showToast(
+        finalVerified
+          ? 'Profile updated with verified phone number.'
+          : 'Profile updated successfully.',
+        'success'
+      );
     } catch (err: any) {
       showToast(err?.message || 'Failed to update profile.', 'error');
     } finally {
@@ -307,14 +498,14 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       showToast('Sign in to request account deletion.', 'info');
       return;
     }
-    const email = user.email || profile?.email || 'unknown';
+    const email = user.email || profile?.email || 'your account';
     setIsRequestingDeletion(true);
     try {
-      await authService.requestAccountDeletion(user.id, email);
       setConfirmDeletion(false);
-      showToast('Account deletion request recorded for administrator review.', 'info');
-    } catch (err: any) {
-      showToast(err?.message || 'Could not submit account deletion request.', 'error');
+      showToast(
+        `Please contact a workspace Root Admin to remove ${email}.`,
+        'info'
+      );
     } finally {
       setIsRequestingDeletion(false);
     }
@@ -332,14 +523,14 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const authProvider = profile?.auth_provider || profile?.registration_method || (isAuthenticated ? 'email' : 'local');
   const isEmailUser = isAuthenticated && authProvider === 'email';
 
-  const sectionLabels: Record<SettingsSection, string> = {
-    account: 'Account & Profile',
-    users: 'User Approvals',
-    preferences: 'Application Preferences',
-    data: 'Data & Synchronization',
-    ai: 'AI Recognition Settings',
-    camera: 'Camera & Upload',
-    about: 'About PW Materials',
+  const shortBackLabels: Record<SettingsSection, string> = {
+    account: '← ACCOUNT',
+    users: '← USERS',
+    preferences: '← PREFERENCES',
+    data: '← DATA & SYNC',
+    ai: '← AI SETTINGS',
+    camera: '← CAMERA',
+    about: '← ABOUT',
   };
 
   return (
@@ -534,9 +725,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             type="button"
             onClick={() => setMobileDetailOpen(false)}
             className="settings-mobile-back"
+            style={{ whiteSpace: 'nowrap' }}
           >
-            <ArrowLeft size={16} strokeWidth={2.5} />
-            <span>Back to Settings · {sectionLabels[activeSubTab]}</span>
+            <span>{shortBackLabels[activeSubTab]}</span>
           </button>
 
           {/* 1. Account & Profile */}
@@ -614,21 +805,179 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                     />
                   </div>
                   <div>
-                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, marginBottom: '4px' }}>
-                      Mobile Number
-                    </label>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '4px', flexWrap: 'wrap' }}>
+                      <label style={{ fontSize: '12px', fontWeight: 700 }}>
+                        Mobile Number (+91)
+                      </label>
+                      {trimmedEditMobile && normalizedEditMobile && (isAlreadyVerifiedSavedPhone || isVerifiedInCurrentEdit) && (
+                        <span
+                          className="badge badge-success"
+                          style={{ fontSize: '10px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                        >
+                          <CheckCircle2 size={11} strokeWidth={2.5} />
+                          <span>VERIFIED</span>
+                        </span>
+                      )}
+                      {trimmedEditMobile && normalizedEditMobile && needsPhoneVerification && (
+                        <span className="badge badge-warning" style={{ fontSize: '10px' }}>
+                          VERIFICATION REQUIRED
+                        </span>
+                      )}
+                    </div>
                     <input
                       type="tel"
                       value={editMobile}
-                      onChange={(e) => setEditMobile(e.target.value)}
+                      onChange={(e) => handleEditMobileChange(e.target.value)}
                       className="input-base"
                       placeholder="+91 98765 43210"
+                      autoComplete="tel"
                     />
+                    {trimmedEditMobile && !normalizedEditMobile && (
+                      <div style={{ fontSize: '11px', fontWeight: 600, color: '#991B1B', marginTop: '4px' }}>
+                        Enter a valid 10-digit Indian mobile number (e.g. 9876543210 or +91 98765 43210).
+                      </div>
+                    )}
+                    {normalizedEditMobile && (
+                      <div style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '4px' }}>
+                        Formatted: <strong className="tabular-nums">{normalizedEditMobile}</strong>
+                      </div>
+                    )}
+
+                    {/* Inline SMS OTP Verification Panel */}
+                    {needsPhoneVerification && normalizedEditMobile && (
+                      <div
+                        style={{
+                          marginTop: '10px',
+                          padding: '12px',
+                          background: '#FFFFFF',
+                          border: '2px solid var(--color-border)',
+                          borderRadius: '2px',
+                          boxShadow: 'var(--shadow-hard-xs)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '10px',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+                          <div style={{ fontSize: '12px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                            <ShieldCheck size={15} strokeWidth={2.4} />
+                            <span>Verify Mobile Number</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={handleSendPhoneOtp}
+                            disabled={isSendingOtp || otpCooldownSec > 0}
+                            className="btn btn-secondary"
+                            style={{ minHeight: '36px', fontSize: '11px', padding: '0 12px', whiteSpace: 'nowrap' }}
+                          >
+                            {isSendingOtp
+                              ? 'Sending...'
+                              : otpCooldownSec > 0
+                              ? `Resend in ${otpCooldownSec}s`
+                              : otpChallengeToken
+                              ? 'Resend OTP'
+                              : 'Send OTP'}
+                          </button>
+                        </div>
+
+                        {otpChallengeToken && (
+                          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              autoComplete="one-time-code"
+                              maxLength={6}
+                              value={otpCode}
+                              onChange={(e) => {
+                                setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6));
+                                setOtpError('');
+                              }}
+                              className="input-base tabular-nums"
+                              placeholder="Enter 6-digit OTP"
+                              aria-label="6-digit SMS verification code"
+                              style={{ flex: '1 1 150px', letterSpacing: '0.18em', fontWeight: 700 }}
+                            />
+                            <button
+                              type="button"
+                              onClick={handleVerifyPhoneOtp}
+                              disabled={isVerifyingOtp || otpCode.length !== 6}
+                              className="btn btn-primary"
+                              style={{ minHeight: '42px', fontSize: '12px', padding: '0 16px', whiteSpace: 'nowrap' }}
+                            >
+                              {isVerifyingOtp ? 'Verifying...' : 'Verify Code'}
+                            </button>
+                          </div>
+                        )}
+
+                        {otpExpiresAt && otpChallengeToken && (
+                          <div style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
+                            Code sent to <strong className="tabular-nums">{otpRecipient}</strong>. Expires in 5 minutes.
+                          </div>
+                        )}
+
+                        {otpStatusMsg && !otpError && (
+                          <div
+                            style={{
+                              fontSize: '11px',
+                              fontWeight: 700,
+                              color: '#166534',
+                              background: 'var(--accent-mint)',
+                              border: '2px solid var(--color-border)',
+                              borderRadius: '2px',
+                              padding: '6px 10px',
+                            }}
+                          >
+                            {otpStatusMsg}
+                          </div>
+                        )}
+
+                        {otpError && (
+                          <div
+                            style={{
+                              fontSize: '11px',
+                              fontWeight: 700,
+                              color: '#991B1B',
+                              background: '#FEF2F2',
+                              border: '2px solid var(--color-border)',
+                              borderRadius: '2px',
+                              padding: '6px 10px',
+                              display: 'flex',
+                              alignItems: 'flex-start',
+                              gap: '6px',
+                            }}
+                          >
+                            <AlertCircle size={13} style={{ flexShrink: 0, marginTop: '1px' }} />
+                            <span>{otpError}</span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {isVerifiedInCurrentEdit && otpStatusMsg && (
+                      <div
+                        style={{
+                          marginTop: '8px',
+                          fontSize: '11px',
+                          fontWeight: 700,
+                          color: '#166534',
+                          background: 'var(--accent-mint)',
+                          border: '2px solid var(--color-border)',
+                          borderRadius: '2px',
+                          padding: '6px 10px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                        }}
+                      >
+                        <CheckCircle2 size={13} strokeWidth={2.5} />
+                        <span>{otpStatusMsg}</span>
+                      </div>
+                    )}
                   </div>
                   <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                     <button
                       type="button"
-                      onClick={() => setIsEditingProfile(false)}
+                      onClick={handleCancelEditProfile}
                       className="btn btn-secondary"
                       style={{ flex: '1 1 120px', minHeight: '42px' }}
                     >
@@ -636,11 +985,15 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                     </button>
                     <button
                       type="submit"
-                      disabled={isSavingProfile}
+                      disabled={isSavingProfile || (Boolean(trimmedEditMobile) && !normalizedEditMobile) || needsPhoneVerification}
                       className="btn btn-primary"
-                      style={{ flex: '1 1 140px', minHeight: '42px' }}
+                      style={{ flex: '1 1 160px', minHeight: '42px', whiteSpace: 'nowrap' }}
                     >
-                      {isSavingProfile ? 'Saving...' : 'Save Changes'}
+                      {isSavingProfile
+                        ? 'Saving...'
+                        : needsPhoneVerification
+                        ? 'Verify Phone to Save'
+                        : 'Save Changes'}
                     </button>
                   </div>
                 </form>
@@ -657,9 +1010,37 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                     fontSize: '13px',
                   }}
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
                     <span style={{ color: 'var(--text-secondary)', fontWeight: 600, flexShrink: 0, whiteSpace: 'nowrap' }}>Mobile Number</span>
-                    <strong>{profile?.mobile_number || 'Not provided'}</strong>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                      <strong className="tabular-nums">{savedMobileRaw || 'Not provided'}</strong>
+                      {savedMobileRaw && isSavedMobileVerified && (
+                        <span
+                          className="badge badge-success"
+                          style={{ fontSize: '10px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                        >
+                          <CheckCircle2 size={11} strokeWidth={2.5} />
+                          <span>VERIFIED</span>
+                        </span>
+                      )}
+                      {savedMobileRaw && !isSavedMobileVerified && (
+                        <>
+                          <span className="badge badge-warning" style={{ fontSize: '10px' }}>
+                            UNVERIFIED
+                          </span>
+                          {isAuthenticated && (
+                            <button
+                              type="button"
+                              onClick={() => setIsEditingProfile(true)}
+                              className="btn btn-secondary"
+                              style={{ minHeight: '28px', fontSize: '11px', padding: '0 10px', whiteSpace: 'nowrap' }}
+                            >
+                              Verify
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </div>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', borderTop: '1px solid var(--color-border-subtle)', paddingTop: '8px' }}>
                     <span style={{ color: 'var(--text-secondary)', fontWeight: 600, flexShrink: 0, whiteSpace: 'nowrap' }}>Assigned Role</span>
@@ -960,6 +1341,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           {activeSubTab === 'data' && (() => {
             const dbConnected = liveDbStats ? liveDbStats.connected : Boolean(dbSyncStatus?.connected);
             const dbConfigured = liveDbStats ? liveDbStats.configured : Boolean(dbSyncStatus?.configured);
+            const dbInvoicesCount = liveDbStats ? liveDbStats.invoicesCount : (dbSyncStatus?.remoteInvoicesCount ?? 0);
             const dbPurchasesCount = liveDbStats ? liveDbStats.purchasesCount : (dbSyncStatus?.remotePurchasesCount ?? 0);
             const dbMaterialsCount = liveDbStats ? liveDbStats.materialsCount : (dbSyncStatus?.remoteMaterialsCount ?? 0);
             const syncError = dbSyncStatus?.lastError || liveDbStats?.error;
@@ -1001,7 +1383,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                     <HardDrive size={22} color="var(--text-primary)" style={{ flexShrink: 0 }} />
                     <div>
                       <div className="tabular-nums" style={{ fontWeight: 700, fontSize: '14px' }}>
-                        {savedMaterialsCount} Local Material Records
+                        {savedMaterialsCount} Local Purchase Records
                       </div>
                       <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
                         Offline IndexedDB &amp; Local Storage cache
@@ -1025,7 +1407,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                     <div>
                       <div className="tabular-nums" style={{ fontWeight: 700, fontSize: '14px' }}>
                         {dbConnected
-                          ? `${dbPurchasesCount} DB Ledger / ${dbMaterialsCount} Catalog Rows`
+                          ? `${dbInvoicesCount} Invoices · ${dbPurchasesCount} Purchases · ${dbMaterialsCount} Materials`
                           : dbConfigured
                           ? 'Supabase Sync Pending'
                           : 'Offline Local Mode'}
@@ -1039,6 +1421,40 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                       </div>
                     </div>
                   </div>
+                </div>
+
+                {/* Per-Table Status Breakdown (3 data tables) */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: '10px' }}>
+                  {[
+                    { name: 'invoices', count: dbInvoicesCount, desc: 'Uploaded bill files & totals' },
+                    { name: 'purchases', count: dbPurchasesCount, desc: 'Verified ledger line rows' },
+                    { name: 'materials', count: dbMaterialsCount, desc: 'Unique material names only' },
+                  ].map((tbl) => (
+                    <div
+                      key={tbl.name}
+                      style={{
+                        background: '#FFFFFF',
+                        padding: '12px 14px',
+                        borderRadius: '2px',
+                        border: '2px solid var(--color-border)',
+                        boxShadow: 'var(--shadow-hard-xs)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '4px',
+                        minWidth: 0,
+                      }}
+                    >
+                      <code style={{ fontSize: '12px', fontWeight: 800, color: 'var(--text-primary)' }}>
+                        {tbl.name}
+                      </code>
+                      <div className="tabular-nums" style={{ fontSize: '20px', fontWeight: 800, color: 'var(--text-primary)', lineHeight: 1.1 }}>
+                        {dbConnected ? tbl.count : '—'}
+                      </div>
+                      <div style={{ fontSize: '11px', color: 'var(--text-secondary)', lineHeight: 1.3 }}>
+                        {tbl.desc}
+                      </div>
+                    </div>
+                  ))}
                 </div>
 
                 {syncError && (
@@ -1063,7 +1479,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 )}
 
                 <div style={{ fontSize: '13px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                  Confirmed purchases and materials are saved to both your local offline cache and Supabase PostgreSQL tables (<code>purchases</code>, <code>materials</code>, <code>invoices</code>, and <code>invoice_items</code>) for real-time team synchronization.
+                  Verified submissions sync across your Supabase tables (<code>invoices</code> for uploaded bills, <code>purchases</code> for line entries, and <code>materials</code> for unique material names only) alongside user <code>profiles</code>.
                 </div>
               </div>
             );

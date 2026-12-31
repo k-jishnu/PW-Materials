@@ -70,10 +70,11 @@ export const MaterialsPage: React.FC<MaterialsPageProps> = ({
             display: 'inline-flex',
             alignItems: 'center',
             gap: '8px',
+            whiteSpace: 'nowrap',
           }}
         >
           <TableIcon size={14} strokeWidth={2.3} />
-          <span>Inventory Ledger</span>
+          <span style={{ whiteSpace: 'nowrap' }}>LEDGER</span>
         </button>
         <button
           type="button"
@@ -91,10 +92,11 @@ export const MaterialsPage: React.FC<MaterialsPageProps> = ({
             display: 'inline-flex',
             alignItems: 'center',
             gap: '8px',
+            whiteSpace: 'nowrap',
           }}
         >
           <PieChart size={14} strokeWidth={2.3} />
-          <span>Budgets &amp; Analytics</span>
+          <span style={{ whiteSpace: 'nowrap' }}>ANALYTICS</span>
         </button>
       </div>
 

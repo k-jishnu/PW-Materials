@@ -233,7 +233,7 @@ export const MaterialsTable: React.FC<MaterialsTableProps> = ({
             style={{ minHeight: '42px', height: '42px', padding: '0 16px', fontSize: '12px' }}
           >
             <Plus size={15} strokeWidth={2.5} />
-            <span>+ ADD MATERIAL</span>
+            <span style={{ whiteSpace: 'nowrap' }}>ADD MATERIAL</span>
           </button>
         </div>
 
@@ -465,7 +465,7 @@ export const MaterialsTable: React.FC<MaterialsTableProps> = ({
               style={{ minHeight: '40px', padding: '0 18px', marginTop: '2px' }}
             >
               <Plus size={15} strokeWidth={2.5} />
-              <span>Add Material</span>
+              <span style={{ whiteSpace: 'nowrap' }}>Add Material</span>
             </button>
           </div>
         )}

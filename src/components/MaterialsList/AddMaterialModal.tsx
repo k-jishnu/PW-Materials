@@ -37,12 +37,28 @@ export interface ModalInitialData {
   source: 'ai' | 'manual';
   photoUrl?: string;
   documentType?: 'material_photo' | 'invoice' | 'receipt' | 'unknown';
+  extractedGrandTotal?: number | null;
+  extractedSubtotal?: number | null;
+  extractedTaxAmount?: number | null;
+  extractedLineSum?: number | null;
+  totalMismatch?: boolean;
+  totalDifference?: number | null;
+  billNotes?: string;
 }
 
 interface AddMaterialModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onAdd: (items: ReviewItemData[]) => Promise<{ success: boolean; error?: string } | void> | { success: boolean; error?: string } | void;
+  onAdd: (
+    items: ReviewItemData[],
+    billMeta?: {
+      extractedGrandTotal?: number | null;
+      extractedSubtotal?: number | null;
+      extractedTaxAmount?: number | null;
+      notes?: string;
+      documentType?: 'material_photo' | 'invoice' | 'receipt' | 'unknown';
+    }
+  ) => Promise<{ success: boolean; error?: string } | void> | { success: boolean; error?: string } | void;
   initialData?: ModalInitialData | null;
   existingPurchases?: PurchaseRecord[];
 }
@@ -279,6 +295,43 @@ export const AddMaterialModal: React.FC<AddMaterialModalProps> = ({
   const gstAmount = hasCalculableTotal && currentItem.isGSTInvoice ? (subtotal * effectiveGstRate) / 100 : 0;
   const netTotal = hasCalculableTotal ? subtotal + gstAmount : 0;
 
+  // Live bill-wide total across ALL line items (for handwritten grand-total cross-check)
+  const allItemsComputedSum = items.reduce((acc, it) => {
+    const p = typeof it.price === 'number' && !isNaN(it.price) ? it.price : 0;
+    const q = typeof it.qtyValue === 'number' && !isNaN(it.qtyValue) ? it.qtyValue : 0;
+    const g = it.isGSTInvoice && typeof it.gstRate === 'number' && !isNaN(it.gstRate) ? it.gstRate : 0;
+    const sub = p * q;
+    return acc + sub + (sub * g) / 100;
+  }, 0);
+  const allItemsSubtotalSum = items.reduce((acc, it) => {
+    const p = typeof it.price === 'number' && !isNaN(it.price) ? it.price : 0;
+    const q = typeof it.qtyValue === 'number' && !isNaN(it.qtyValue) ? it.qtyValue : 0;
+    return acc + p * q;
+  }, 0);
+  const extractedGrandTotal =
+    typeof initialData?.extractedGrandTotal === 'number' && !isNaN(initialData.extractedGrandTotal)
+      ? initialData.extractedGrandTotal
+      : null;
+  const extractedTaxAmount =
+    typeof initialData?.extractedTaxAmount === 'number' && !isNaN(initialData.extractedTaxAmount)
+      ? initialData.extractedTaxAmount
+      : null;
+  const billDiffDirect =
+    extractedGrandTotal !== null ? Math.round((allItemsComputedSum - extractedGrandTotal) * 100) / 100 : null;
+  const billDiffPreTax =
+    extractedGrandTotal !== null && extractedTaxAmount !== null
+      ? Math.round((allItemsSubtotalSum + extractedTaxAmount - extractedGrandTotal) * 100) / 100
+      : null;
+  const liveBillDiff =
+    billDiffDirect === null
+      ? null
+      : billDiffPreTax !== null && Math.abs(billDiffPreTax) < Math.abs(billDiffDirect)
+      ? billDiffPreTax
+      : billDiffDirect;
+  const liveTotalMismatch = liveBillDiff !== null && Math.abs(liveBillDiff) > 1;
+  const showBillCrossCheck =
+    showInvoiceFields && (extractedGrandTotal !== null || items.length > 1);
+
   const formatCurrency = (val: number): string => {
     const rounded = Math.round(val * 100) / 100;
     return Number.isInteger(rounded)
@@ -292,7 +345,9 @@ export const AddMaterialModal: React.FC<AddMaterialModalProps> = ({
     setErrorMessage(null);
     setValidationErrors({});
 
-    // Validate that each item has all four required fields: Material Name, Supplier, Brand, Unit Price
+    // Validate required fields:
+    // - Material Name & Unit Price > 0 are always required.
+    // - For invoice/receipt bills (incl. handwritten slips), Brand & Supplier are optional if not visible on the slip.
     for (let i = 0; i < items.length; i++) {
       const cur = items[i];
       const itemTrimmed = (cur.item || '').trim();
@@ -305,10 +360,10 @@ export const AddMaterialModal: React.FC<AddMaterialModalProps> = ({
       if (!itemTrimmed) {
         itemErrors.item = 'Material Name is required.';
       }
-      if (!vendorTrimmed) {
+      if (!showInvoiceFields && !vendorTrimmed) {
         itemErrors.vendor = 'Supplier is required.';
       }
-      if (!companyTrimmed) {
+      if (!showInvoiceFields && !companyTrimmed) {
         itemErrors.company = 'Brand is required.';
       }
       if (!priceValid) {
@@ -348,7 +403,13 @@ export const AddMaterialModal: React.FC<AddMaterialModalProps> = ({
 
     setIsSubmitting(true);
     try {
-      const res = await onAdd(items);
+      const res = await onAdd(items, {
+        extractedGrandTotal,
+        extractedSubtotal: initialData?.extractedSubtotal ?? null,
+        extractedTaxAmount: extractedTaxAmount,
+        notes: initialData?.billNotes,
+        documentType: initialData?.documentType,
+      });
       if (res && typeof res === 'object' && res.success === false) {
         setErrorMessage(res.error || 'Failed to save material. Please try again.');
         setIsSubmitting(false);
@@ -618,7 +679,7 @@ export const AddMaterialModal: React.FC<AddMaterialModalProps> = ({
                   marginBottom: '4px',
                 }}
               >
-                Supplier <span style={{ color: '#EF4444', fontWeight: 700 }}>*</span>
+                Supplier {!showInvoiceFields && <span style={{ color: '#EF4444', fontWeight: 700 }}>*</span>}
               </label>
               <input
                 ref={supplierRef}
@@ -734,7 +795,7 @@ export const AddMaterialModal: React.FC<AddMaterialModalProps> = ({
                   marginBottom: '4px',
                 }}
               >
-                Brand <span style={{ color: '#EF4444', fontWeight: 700 }}>*</span>
+                Brand {!showInvoiceFields && <span style={{ color: '#EF4444', fontWeight: 700 }}>*</span>}
               </label>
               <input
                 ref={brandRef}
@@ -1212,6 +1273,67 @@ export const AddMaterialModal: React.FC<AddMaterialModalProps> = ({
             </div>
           </div>
 
+          {/* Bill Grand Total Cross-Check Banner (Handwritten & Printed Bills) */}
+          {showBillCrossCheck && (
+            <div
+              style={{
+                background: liveTotalMismatch ? 'var(--accent-amber)' : '#ECFAF4',
+                border: '2px solid var(--color-border)',
+                borderRadius: '2px',
+                padding: '10px 14px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '6px',
+                boxShadow: 'var(--shadow-hard-xs)',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 800, color: 'var(--text-primary)' }}>
+                  {liveTotalMismatch ? (
+                    <>
+                      <AlertTriangle size={15} color="#1E293B" />
+                      <span>Total Mismatch — Please Verify Handwritten Figures</span>
+                    </>
+                  ) : extractedGrandTotal !== null ? (
+                    <>
+                      <Check size={15} strokeWidth={2.5} color="#15803D" />
+                      <span>Bill Total Verified</span>
+                    </>
+                  ) : (
+                    <span>Bill Summary ({items.length} line items)</span>
+                  )}
+                </span>
+                {liveTotalMismatch && liveBillDiff !== null && (
+                  <span
+                    className="tabular-nums"
+                    style={{
+                      fontSize: '11px',
+                      fontWeight: 800,
+                      padding: '2px 6px',
+                      background: '#FFFFFF',
+                      border: '2px solid var(--color-border)',
+                      borderRadius: '2px',
+                    }}
+                  >
+                    Diff: {liveBillDiff > 0 ? `+₹${formatCurrency(liveBillDiff)}` : `-₹${formatCurrency(Math.abs(liveBillDiff))}`}
+                  </span>
+                )}
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap', fontSize: '12px', color: 'var(--text-primary)' }}>
+                <span>
+                  Lines Sum:{' '}
+                  <strong className="tabular-nums">₹{formatCurrency(allItemsComputedSum)}</strong>
+                </span>
+                {extractedGrandTotal !== null && (
+                  <span>
+                    Bill Grand Total:{' '}
+                    <strong className="tabular-nums">₹{formatCurrency(extractedGrandTotal)}</strong>
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Error Message */}
           {errorMessage && (
             <div
@@ -1259,11 +1381,7 @@ export const AddMaterialModal: React.FC<AddMaterialModalProps> = ({
                 <>
                   <Check size={16} strokeWidth={2.5} />
                   <span>
-                    {isAIMode
-                      ? items.length > 1
-                        ? `Confirm all ${items.length} items`
-                        : 'Confirm & save material'
-                      : 'Add material'}
+                    {items.length > 1 ? `Submit (${items.length} items)` : 'Submit'}
                   </span>
                 </>
               )}

@@ -51,54 +51,95 @@ export interface StructuredRecognitionResult {
   subtotal: number | null;
   tax_amount: number | null;
   total_amount: number | null;
+  computed_line_sum?: number | null;
+  total_mismatch?: boolean;
+  total_difference?: number | null;
   notes: string | null;
   line_items: ExtractedLineItem[];
   rawText?: string;
 }
 
-const OPENAI_VISION_SYSTEM_PROMPT = `You are a high-precision AI vision recognition engine for PW Materials, specialized in construction materials, supplies, and invoices.
+const OPENAI_VISION_SYSTEM_PROMPT = `You are a high-precision AI vision recognition engine for PW Materials, specialized in Indian construction and electrical hardware materials, printed tax invoices, AND handwritten cash memos / rough slips.
 Analyze the image and return strictly valid JSON matching the schema below.
 
 1. DOCUMENT IDENTIFICATION:
-- Distinguish a physical construction material photo from an invoice or receipt.
+- Distinguish a physical construction material photo from an invoice, receipt, or handwritten bill slip.
 - Set "document_type" to "material_photo" when the image shows physical construction materials, tools, equipment, or building products.
-- Set "document_type" to "invoice" or "receipt" when the image shows a bill, invoice, tax invoice, delivery note, or store receipt.
+- Set "document_type" to "invoice" or "receipt" when the image shows a printed or handwritten bill, cash memo, estimate slip, tax invoice, delivery note, or store receipt.
 - Set "document_type" to "unknown" if unreadable or neither.
 
 2. EXTRACTION RULES FOR PHYSICAL MATERIAL PHOTOS:
 When the image is a photo of physical construction material, extract and return these exact fields:
 - item_name: Identify the actual product name from visible labels, packaging, markings, and visual characteristics. Include all technically meaningful specifications: cable cross-section (e.g. 6.0 sq.mm), voltage rating, product series, material type, grade. Preserve technical specifications exactly as printed. If uncertain, provide a best-effort prediction for the user to edit.
 - rate: Extract the unit price ONLY if explicitly printed on the product packaging, price tag, or label. If not visible, return null. NEVER invent, fabricate, estimate, or assume a price.
-- vendor: CRITICAL - Identify the PRODUCT MANUFACTURER OR BRAND from visible packaging, product labels, printed cable markings, or logos (e.g. "GM", "Havells", "Schneider Electric"). This is the PRODUCT BRAND, NOT the shop where it was purchased. Return null if the brand is not clearly visible. Never use "PW" as a manufacturer.
-- supplier_name: ALWAYS return null for material photos. The supplier who sold the item is NOT extractable from a product photo.
+- vendor: CRITICAL - Identify the PRODUCT MANUFACTURER OR BRAND from visible packaging, product labels, printed cable markings, or logos (e.g. "GM", "Havells", "Schneider Electric", "Legrand", "Finolex", "Polycab"). This is the PRODUCT BRAND, NOT the shop where it was purchased. Return null if the brand is not clearly visible. Never use "PW" as a manufacturer.
+- supplier_name: ALWAYS return null for material photos.
 - quantity: Count visible items when clearly distinguishable. For cables and wires, return 1 unless multiple distinct rolls or coils are visible. Return null if uncountable or ambiguous.
-- unit: Return the appropriate selling unit ("metres", "rolls", "bags", "pieces", "kg", "litres", default: "nos").
+- unit: Return normalized selling unit ("meters", "rolls", "bags", "pieces", "kg's", "litres", "sets", "bundles", default: "no's").
 - gst_tax: Return null. Do not guess or calculate GST.
 - company_ref: Return null.
 
-3. EXTRACTION RULES FOR INVOICES & RECEIPTS:
-When the image is an invoice or receipt, preserve full invoice recognition behavior:
-- supplier_name: The vendor/seller/shop company name from the invoice header, or null.
-- vendor: The manufacturer/brand of the primary product, or null.
-- invoice_number: Invoice identifier or bill number, or null.
-- invoice_date: Purchase date in YYYY-MM-DD format, or null.
+3. EXTRACTION RULES FOR PRINTED & HANDWRITTEN BILLS / INVOICES / RECEIPTS:
+Handwritten Indian electrical hardware slips commonly list columns like: Sl No, Item / Particulars, Qty / Unit, Rate, Amount, and a handwritten Grand Total at the bottom.
+- Extract EVERY readable line item in exact row order into "line_items". Do NOT merge distinct items or skip rows.
+- Read cursive or messy handwritten digits very carefully (distinguish 1 vs 7, 3 vs 8, 5 vs 6, 0 vs 6, 4 vs 9, and Indian comma separators like 1,250 or 12,500).
+- Handle common Indian electrical abbreviations cleanly while preserving standard acronyms and ratings:
+  * MCB, MCCB, RCCB, ELCB, TPN, SPN, SP, DP, FP, RYB, DB, PVC, FR, FRLS, GI, sq.mm, mm, A / Amp, kA, V.
+  * Keep standard uppercase acronyms (e.g. "32A DP MCB", "63A TPN MCCB", "4-Way SPN DB", "1.5 sq.mm RYB Wire", "2.5 sq.mm FRLS Cable").
+  * Do not garble handwritten shorthand like "mcb", "t.p.n", "spn", "r/y/b", or "sqmm".
+- Normalize units cleanly:
+  * "roll", "rolls", "coil", "coils" -> "rolls"
+  * "no", "nos", "no's", "no.", "pcs", "pc" -> "no's" (use "pieces" only if explicitly written "pieces")
+  * "set", "sets" -> "sets"
+  * "m", "mtr", "mtrs", "meter", "meters", "metre", "metres" -> "meters"
+  * "kg", "kgs", "kg's" -> "kg's"
+  * "bdl", "bundle", "bundles" -> "bundles"
+  * "bag", "bags" -> "bags"
+  * "ltr", "ltrs", "litre", "litres" -> "litres"
+  * "box", "pkt", "packet" -> keep short clear lowercase unit (e.g. "box") or "sets" if clearly a set.
+- If a row shows Qty, Rate, and Amount: extract all three numerically. Cross-check whether Qty * Rate ≈ Amount to confirm you read handwritten digits accurately, and if handwritten Amount is clearly different, record the handwritten Amount in line_total so the user can verify it.
+- If only Qty and Amount are shown (no Rate column), compute unit_price = Amount / Qty if Qty > 0.
+- Extract the handwritten or printed Grand Total into "total_amount", pre-tax sum into "subtotal", and GST/tax into "tax_amount" (null if not on slip).
+- supplier_name: The shop/vendor company name from the bill header or rubber stamp, or null if absent.
+- vendor: The manufacturer/brand if explicitly printed/written (e.g. "Havells", "Legrand", "Polycab"), or null. Do NOT copy the shop name into company_ref.
+- invoice_number: Invoice identifier or bill/memo number, or null.
+- invoice_date: Purchase date in YYYY-MM-DD format (convert DD/MM/YY or DD-MM-YYYY Indian format accurately!), or null.
 - due_date: Payment due date in YYYY-MM-DD format, or null.
 - currency: Currency code (default: "INR").
-- subtotal: Subtotal before tax, or null.
-- tax_amount: Total tax / GST amount, or null.
-- total_amount: Grand total invoice amount, or null.
-- gst_tax: Overall GST rate percentage (e.g. 18), or null.
-- company_ref: Return null.
-- line_items: Array of extracted line items.
+- gst_tax: Overall GST rate percentage (e.g. 18), or null if non-GST rough slip/estimate.
+- company_ref: Brand name only if explicitly listed for the line items, otherwise null.
+- notes: Any handwritten remarks, balance due, transport charges, or discount notes, or null.
+- line_items: Array of objects with { item_name, description, quantity, unit, unit_price, tax_amount, line_total, confidence_score }. Lower confidence_score (0.4-0.75) for smudged or ambiguous handwritten entries.
+
+4. REQUIRED OUTPUT FORMAT:
+Return valid JSON only:
+{
+  "document_type": "material_photo" | "invoice" | "receipt" | "unknown",
+  "item_name": "Primary material name",
+  "rate": null,
+  "vendor": null,
+  "quantity": null,
+  "unit": null,
+  "gst_tax": null,
+  "company_ref": null,
+  "supplier_name": null,
+  "invoice_number": null,
+  "invoice_date": null,
+  "due_date": null,
+  "currency": "INR",
+  "subtotal": null,
+  "tax_amount": null,
+  "total_amount": null,
+  "notes": null,
+  "line_items": []
+}
 
 IMPORTANT SAFEGUARDS:
-- NEVER set company_ref, supplier_name, or vendor to "PW" for a material photo.
+- NEVER set company_ref, supplier_name, or vendor to "PW" for a material photo or bill.
 - Never fabricate prices, GST, vendor names, or quantities.
-- Use actual extracted values where supported by evidence in the image.
 - Use null for missing or uncertain values, NOT strings such as "Unknown", "N/A", or "Not found".
 - Return valid JSON only without markdown formatting.
-- For material_photo documents: supplier_name MUST always be null.
-- For material_photo documents: company_ref MUST be null.`;
+- For material_photo documents: supplier_name MUST always be null and company_ref MUST be null.`;
 
 function cleanStringOrNull(val: any): string | null {
   if (typeof val !== 'string') return null;
@@ -113,9 +154,58 @@ function cleanStringOrNull(val: any): string | null {
 
 function cleanNumberOrNull(val: any): number | null {
   if (val === null || val === undefined || val === '') return null;
+  if (typeof val === 'string') {
+    const cleaned = val.replace(/[₹,\s]/g, '');
+    if (!cleaned) return null;
+    const num = Number(cleaned);
+    return isNaN(num) ? null : num;
+  }
   const num = Number(val);
   if (isNaN(num)) return null;
   return num;
+}
+
+function normalizeUnit(rawUnit: string | null | undefined): string {
+  if (!rawUnit || typeof rawUnit !== 'string') return "no's";
+  const u = rawUnit.trim().toLowerCase().replace(/\.+$/, '');
+  if (!u) return "no's";
+  if (['roll', 'rolls', 'coil', 'coils', 'rl', 'rls'].includes(u)) return 'rolls';
+  if (['no', 'nos', "no's", 'num', 'number', 'numbers'].includes(u)) return "no's";
+  if (['set', 'sets'].includes(u)) return 'sets';
+  if (['pc', 'pcs', 'piece', 'pieces', 'ea', 'each'].includes(u)) return 'pieces';
+  if (['m', 'mtr', 'mtrs', 'meter', 'meters', 'metre', 'metres'].includes(u)) return 'meters';
+  if (['kg', 'kgs', "kg's", 'kilo', 'kilogram', 'kilograms'].includes(u)) return "kg's";
+  if (['bundle', 'bundles', 'bdl', 'bdls'].includes(u)) return 'bundles';
+  if (['bag', 'bags'].includes(u)) return 'bags';
+  if (['ton', 'tons', 'tonne', 'tonnes', 'mt'].includes(u)) return 'tons';
+  if (['ltr', 'ltrs', 'l', 'liter', 'liters', 'litre', 'litres'].includes(u)) return 'litres';
+  if (['sqft', 'sq ft', 'sq.ft', 'sft'].includes(u)) return 'sq ft';
+  if (['brass'].includes(u)) return 'brass';
+  return rawUnit.trim();
+}
+
+function parseBillDate(raw: any): string | null {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  const trimmed = raw.trim();
+  // Match Indian DD/MM/YYYY or DD-MM-YY
+  const dmy = trimmed.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})$/);
+  if (dmy) {
+    const day = Number(dmy[1]);
+    const month = Number(dmy[2]);
+    let year = Number(dmy[3]);
+    if (year < 100) year += 2000;
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      const candidate = new Date(Date.UTC(year, month - 1, day));
+      if (!isNaN(candidate.getTime())) {
+        return candidate.toISOString().split('T')[0];
+      }
+    }
+  }
+  const d = new Date(trimmed);
+  if (!isNaN(d.getTime())) {
+    return d.toISOString().split('T')[0];
+  }
+  return null;
 }
 
 function validateAndNormalizeRecognition(rawJson: any): StructuredRecognitionResult {
@@ -146,21 +236,8 @@ function validateAndNormalizeRecognition(rawJson: any): StructuredRecognitionRes
     : (cleanStringOrNull(rawJson.supplier_name) || cleanStringOrNull(rawJson.vendor));
   const invoice_number = cleanStringOrNull(rawJson.invoice_number);
 
-  let invoice_date: string | null = null;
-  if (typeof rawJson.invoice_date === 'string' && rawJson.invoice_date.trim()) {
-    const d = new Date(rawJson.invoice_date.trim());
-    if (!isNaN(d.getTime())) {
-      invoice_date = d.toISOString().split('T')[0];
-    }
-  }
-
-  let due_date: string | null = null;
-  if (typeof rawJson.due_date === 'string' && rawJson.due_date.trim()) {
-    const d = new Date(rawJson.due_date.trim());
-    if (!isNaN(d.getTime())) {
-      due_date = d.toISOString().split('T')[0];
-    }
-  }
+  const invoice_date = parseBillDate(rawJson.invoice_date);
+  const due_date = parseBillDate(rawJson.due_date);
 
   const currency = typeof rawJson.currency === 'string' && rawJson.currency.trim() ? rawJson.currency.trim() : 'INR';
   const subtotal = cleanNumberOrNull(rawJson.subtotal);
@@ -177,11 +254,15 @@ function validateAndNormalizeRecognition(rawJson: any): StructuredRecognitionRes
     const item_qty = cleanNumberOrNull(item.quantity);
     const rawUnit = typeof item.unit === 'string' && item.unit.trim() ? item.unit.trim() : null;
     const topLevelUnit = typeof rawJson.unit === 'string' && rawJson.unit.trim() ? rawJson.unit.trim() : null;
-    const unit = rawUnit || topLevelUnit || 'nos';
-    const item_rate = cleanNumberOrNull(item.unit_price);
+    const unit = normalizeUnit(rawUnit || topLevelUnit || "no's");
+    let item_rate = cleanNumberOrNull(item.unit_price);
     const item_tax = cleanNumberOrNull(item.tax_amount);
-    const item_total = cleanNumberOrNull(item.line_total) ??
-      (item_qty !== null && item_rate !== null ? item_qty * item_rate + (item_tax || 0) : null);
+    const explicitLineTotal = cleanNumberOrNull(item.line_total);
+    if (item_rate === null && explicitLineTotal !== null && item_qty !== null && item_qty > 0) {
+      item_rate = Math.round(((explicitLineTotal - (item_tax || 0)) / item_qty) * 100) / 100;
+    }
+    const item_total = explicitLineTotal ??
+      (item_qty !== null && item_rate !== null ? Math.round((item_qty * item_rate + (item_tax || 0)) * 100) / 100 : null);
 
     const confidence_score = typeof item.confidence_score === 'number' && !isNaN(item.confidence_score)
       ? Math.min(1.0, Math.max(0.0, item.confidence_score))
@@ -199,7 +280,7 @@ function validateAndNormalizeRecognition(rawJson: any): StructuredRecognitionRes
     });
   }
 
-  const topUnit = typeof rawJson.unit === 'string' && rawJson.unit.trim() ? rawJson.unit.trim() : 'nos';
+  const topUnit = normalizeUnit(typeof rawJson.unit === 'string' ? rawJson.unit : "no's");
   if (line_items.length === 0) {
     line_items.push({
       item_name,
@@ -211,6 +292,29 @@ function validateAndNormalizeRecognition(rawJson: any): StructuredRecognitionRes
       line_total: total_amount || (rate !== null && quantity !== null ? rate * quantity : null),
       confidence_score: 0.88,
     });
+  }
+
+  // Cross-check extracted line totals against the handwritten/printed grand total
+  let computedSum = 0;
+  let hasAnyLineValue = false;
+  for (const li of line_items) {
+    const val = li.line_total ?? (li.quantity !== null && li.unit_price !== null ? li.quantity * li.unit_price : null);
+    if (val !== null && !isNaN(val)) {
+      computedSum += val;
+      hasAnyLineValue = true;
+    }
+  }
+  const computed_line_sum = hasAnyLineValue ? Math.round(computedSum * 100) / 100 : null;
+  const referenceTotal = total_amount ?? (subtotal !== null ? subtotal + (tax_amount || 0) : null);
+  let total_mismatch = false;
+  let total_difference: number | null = null;
+  if (document_type !== 'material_photo' && computed_line_sum !== null && referenceTotal !== null) {
+    // Compare directly, and also account for bill-level GST if line totals appear pre-tax
+    const diffDirect = Math.round((computed_line_sum - referenceTotal) * 100) / 100;
+    const diffWithTax = tax_amount !== null ? Math.round((computed_line_sum + tax_amount - referenceTotal) * 100) / 100 : diffDirect;
+    const bestDiff = Math.abs(diffWithTax) < Math.abs(diffDirect) ? diffWithTax : diffDirect;
+    total_difference = bestDiff;
+    total_mismatch = Math.abs(bestDiff) > 1;
   }
 
   return {
@@ -229,6 +333,9 @@ function validateAndNormalizeRecognition(rawJson: any): StructuredRecognitionRes
     subtotal,
     tax_amount,
     total_amount,
+    computed_line_sum,
+    total_mismatch,
+    total_difference,
     notes,
     line_items,
   };
