@@ -50,6 +50,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate, onSuccess }) =
           rawCode === '403'
         ) {
           msg = 'Google sign-in was cancelled or access was denied (403). Please try again or verify permissions.';
+        } else if (msg.toLowerCase().includes('flow state')) {
+          msg = 'Your Google sign-in session expired or was already used. Please click "Continue with Google" to try again.';
         } else if (msg.includes('Unsupported provider') || msg.includes('provider is not enabled')) {
           msg = 'Google provider is not enabled in your Supabase project. Please enable Google in Supabase Dashboard > Authentication > Providers.';
         }
@@ -137,6 +139,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate, onSuccess }) =
         msg.toLowerCase().includes('denied')
       ) {
         setErrorMessage('Google sign-in was cancelled or access was denied (403). Please try again.');
+      } else if (msg.toLowerCase().includes('flow state')) {
+        setErrorMessage('Your Google sign-in session expired or was already used. Please click "Continue with Google" to try again.');
       } else if (msg.includes('Unsupported provider') || msg.includes('provider is not enabled')) {
         setErrorMessage(
           'Google authentication is currently disabled in the Supabase project. An administrator must enable Google Provider in the Supabase Dashboard.'

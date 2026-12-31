@@ -21,7 +21,18 @@ export function isRootAdminEmail(email?: string | null): boolean {
   return ROOT_ADMIN_EMAILS.includes(email.trim().toLowerCase());
 }
 
+function isInvalidFlowStateError(error: any): boolean {
+  const msg = String(error?.message || error || '').toLowerCase();
+  return msg.includes('invalid flow state') || msg.includes('no valid flow state') || msg.includes('flow state');
+}
+
+const FRIENDLY_FLOW_STATE_MESSAGE =
+  'Your Google sign-in session expired or was already used. Please click "Continue with Google" to try again.';
+
 class AuthService {
+  private activeOAuthCleanup: (() => void) | null = null;
+  private inFlightCodeExchanges = new Map<string, Promise<{ session: any | null; error: any | null }>>();
+  private exchangedCodeResults = new Map<string, { session: any | null; error: any | null }>();
   /**
    * Get the current active session
    */
@@ -342,10 +353,16 @@ class AuthService {
       );
     }
 
+    // Cancel any lingering popup listener from an earlier attempt so two listeners never race on the same code
+    if (this.activeOAuthCleanup) {
+      this.activeOAuthCleanup();
+      this.activeOAuthCleanup = null;
+    }
+
     const { data, error } = await client.auth.signInWithOAuth({
       provider: 'google',
       options: {
-        redirectTo: `${window.location.origin}/auth/callback`,
+        redirectTo,
         skipBrowserRedirect: isInIframe,
         queryParams: {
           access_type: 'offline',
@@ -373,7 +390,18 @@ class AuthService {
           const cleanup = () => {
             window.removeEventListener('message', onMessage);
             clearInterval(closedTimer);
+            if (this.activeOAuthCleanup === cancelListener) {
+              this.activeOAuthCleanup = null;
+            }
           };
+          const cancelListener = () => {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            resolve({ url: data.url, openedInPopup: true });
+          };
+          this.activeOAuthCleanup = cancelListener;
+
           const finishResolve = () => {
             if (settled) return;
             settled = true;
@@ -388,24 +416,47 @@ class AuthService {
           };
           const onMessage = async (event: MessageEvent) => {
             if (event.origin !== window.location.origin) return;
+            if (settled) return;
             const payload = event.data;
             if (!payload || typeof payload !== 'object') return;
 
             if (payload.type === 'SUPABASE_AUTH_ERROR') {
-              finishReject(new Error(payload.error || 'Google authentication failed.'));
+              if (exchanging) return;
+              const rawErr = String(payload.error || 'Google authentication failed.');
+              finishReject(new Error(isInvalidFlowStateError(rawErr) ? FRIENDLY_FLOW_STATE_MESSAGE : rawErr));
               return;
             }
 
             if (payload.type === 'SUPABASE_AUTH_CODE' && typeof payload.code === 'string') {
+              if (exchanging) return;
               exchanging = true;
               try {
-                const { error: exchangeError } = await client.auth.exchangeCodeForSession(payload.code);
-                if (exchangeError) {
-                  finishReject(exchangeError);
+                const flowId = typeof payload.flowId === 'string' ? payload.flowId : undefined;
+                const { session, error: exchangeError } = await this.exchangeCodeForSession(payload.code, flowId);
+                if (exchangeError && !session) {
+                  if (isInvalidFlowStateError(exchangeError)) {
+                    const { data: sessionData } = await client.auth.getSession();
+                    if (sessionData?.session?.user) {
+                      finishResolve();
+                      return;
+                    }
+                    finishReject(new Error(FRIENDLY_FLOW_STATE_MESSAGE));
+                    return;
+                  }
+                  finishReject(exchangeError instanceof Error ? exchangeError : new Error(String(exchangeError.message || exchangeError)));
                   return;
                 }
                 finishResolve();
               } catch (err: any) {
+                if (isInvalidFlowStateError(err)) {
+                  const { data: sessionData } = await client.auth.getSession();
+                  if (sessionData?.session?.user) {
+                    finishResolve();
+                    return;
+                  }
+                  finishReject(new Error(FRIENDLY_FLOW_STATE_MESSAGE));
+                  return;
+                }
                 finishReject(err instanceof Error ? err : new Error(err?.message || 'Failed to complete Google sign-in.'));
               }
               return;
@@ -416,6 +467,7 @@ class AuthService {
               typeof payload.access_token === 'string' &&
               typeof payload.refresh_token === 'string'
             ) {
+              if (exchanging) return;
               exchanging = true;
               try {
                 const { error: setSessionError } = await client.auth.setSession({
@@ -452,13 +504,48 @@ class AuthService {
   }
 
   /**
-   * Exchange PKCE OAuth authorization code for a Supabase session
+   * Exchange PKCE OAuth authorization code for a Supabase session.
+   * Single-flight per code so React StrictMode double-effects or duplicate postMessages
+   * never consume the single-use PKCE flow state twice.
    */
-  public async exchangeCodeForSession(code: string) {
+  public async exchangeCodeForSession(code: string, flowId?: string) {
     const client = supabaseService.getClient();
     if (!client) return { session: null, error: new Error('Supabase client not initialized.') };
-    const { data, error } = await client.auth.exchangeCodeForSession(code);
-    return { session: data?.session || null, error };
+
+    const cached = this.exchangedCodeResults.get(code);
+    if (cached) {
+      return cached;
+    }
+
+    const existing = this.inFlightCodeExchanges.get(code);
+    if (existing) {
+      return existing;
+    }
+
+    const promise = (async () => {
+      try {
+        const options = flowId ? { flowId } : undefined;
+        const { data, error } = await client.auth.exchangeCodeForSession(code, options);
+        if (error && isInvalidFlowStateError(error)) {
+          const { data: retryData } = await client.auth.getSession();
+          if (retryData?.session?.user) {
+            const recovered = { session: retryData.session, error: null };
+            this.exchangedCodeResults.set(code, recovered);
+            return recovered;
+          }
+        }
+        const result = { session: data?.session || null, error };
+        if (result.session || !error || isInvalidFlowStateError(error)) {
+          this.exchangedCodeResults.set(code, result);
+        }
+        return result;
+      } finally {
+        this.inFlightCodeExchanges.delete(code);
+      }
+    })();
+
+    this.inFlightCodeExchanges.set(code, promise);
+    return promise;
   }
 
   /**
