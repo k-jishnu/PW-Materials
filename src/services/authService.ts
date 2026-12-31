@@ -364,6 +364,7 @@ class AuthService {
       options: {
         redirectTo,
         skipBrowserRedirect: isInIframe,
+        scopes: 'openid email profile',
         queryParams: {
           access_type: 'offline',
           prompt: 'select_account',

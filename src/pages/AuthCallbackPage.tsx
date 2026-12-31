@@ -18,7 +18,7 @@ const dispatchedPopupPayloads = new Set<string>();
 function normalizeAuthErrorMessage(raw: string): string {
   const lower = raw.toLowerCase();
   if (lower.includes('access_denied') || lower.includes('403')) {
-    return 'Google sign-in was cancelled or permission was denied (403). Please try again.';
+    return 'Google access denied (403): In Google Cloud Console, your OAuth consent screen is in "Testing" mode. Click "Publish App" to enable access for all users, or add this email under "Test users".';
   }
   if (lower.includes('invalid flow state') || lower.includes('no valid flow state') || lower.includes('flow state')) {
     return 'Your Google sign-in session expired or was already used. Please click "Continue with Google" to try again.';

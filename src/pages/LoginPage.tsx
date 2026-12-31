@@ -49,7 +49,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate, onSuccess }) =
           msg.includes('403') ||
           rawCode === '403'
         ) {
-          msg = 'Google sign-in was cancelled or access was denied (403). Please try again or verify permissions.';
+          msg = 'Google access denied (403): In Google Cloud Console, your OAuth consent screen is currently in "Testing" mode. Switch it to "In production" (by clicking "Publish App") or add this email to "Test users" under APIs & Services > OAuth consent screen.';
         } else if (msg.toLowerCase().includes('flow state')) {
           msg = 'Your Google sign-in session expired or was already used. Please click "Continue with Google" to try again.';
         } else if (msg.includes('Unsupported provider') || msg.includes('provider is not enabled')) {
@@ -138,7 +138,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate, onSuccess }) =
         msg.includes('access_denied') ||
         msg.toLowerCase().includes('denied')
       ) {
-        setErrorMessage('Google sign-in was cancelled or access was denied (403). Please try again.');
+        setErrorMessage(
+          'Google access denied (403): In Google Cloud Console, your OAuth consent screen is in "Testing" mode. Click "Publish App" to put it in production, or add this user to "Test users" under APIs & Services > OAuth consent screen.'
+        );
       } else if (msg.toLowerCase().includes('flow state')) {
         setErrorMessage('Your Google sign-in session expired or was already used. Please click "Continue with Google" to try again.');
       } else if (msg.includes('Unsupported provider') || msg.includes('provider is not enabled')) {
